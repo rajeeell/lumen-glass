@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in Lumen Dock is broken or behaves unexpectedly.
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please search the existing
+        issues first, and report security problems privately (see SECURITY.md).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem. Screenshots help a lot for visual bugs.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start Lumen Dock
+        2. Hover over the third icon
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Lumen Dock version
+      description: From the dock's right-click menu, or the commit you built from.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Run `winver` and copy the version and build.
+      placeholder: Windows 11 25H2 (build 26200.1234)
+    validations:
+      required: true
+  - type: textarea
+    id: displays
+    attributes:
+      label: Displays
+      description: Number of monitors, resolution and scaling of each.
+      placeholder: 1 monitor, 2560x1440 at 125%
+  - type: textarea
+    id: resources
+    attributes:
+      label: Resource use (for performance bugs)
+      description: CPU, GPU and memory from Task Manager's Details tab.

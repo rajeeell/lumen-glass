@@ -1,0 +1,16 @@
+# Build output
+/build/
+/out/
+CMakeUserPresets.json
+
+# IDE files
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Binaries
+*.exe
+*.pdb
+*.obj
+*.ilk
