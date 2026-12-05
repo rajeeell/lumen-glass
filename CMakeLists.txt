@@ -131,7 +131,7 @@ if(LUMEN_BUILD_TESTS)
   # Live test of the Explorer module. It changes the real taskbar, so it is not
   # part of ctest or CI: run it by hand (see docs/TESTING.md).
   add_executable(lumen_explorer_live tests/live/explorer_live.cpp src/controller/explorer_link.cpp)
-  target_link_libraries(lumen_explorer_live PRIVATE lumen_core)
+  target_link_libraries(lumen_explorer_live PRIVATE lumen_core wtsapi32)
   add_dependencies(lumen_explorer_live lumen-explorer)
 
   list(APPEND lumen_executables lumen_unit_tests lumen_soak lumen_explorer_live)
