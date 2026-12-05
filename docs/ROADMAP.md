@@ -9,7 +9,7 @@ feedback; open an issue to discuss anything here.
 - [x] Test harness: unit tests, plus soak tests that check memory and handle
       counts stay flat over long runs
 - [x] Controller app: tray icon and settings
-- [ ] Start with Windows (opt-in)
+- [x] Start with Windows (opt-in)
 - [x] Explorer module: taskbar glass with blur, vibrancy, tint and edge
       lighting, following light and dark mode
 - [ ] Glass renderer in DWM: edge refraction (bending what is behind the

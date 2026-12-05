@@ -17,7 +17,8 @@ the Start menu, system flyouts and app windows.
 2. Keep `lumen-glass.exe` and `lumen-explorer.dll` together in one folder and
    run `lumen-glass.exe`. A tray icon appears and the taskbar turns to
    glass. To change how it looks (blur, tint, highlight), right-click the
-   tray icon and choose **Open settings file**.
+   tray icon and choose **Open settings file**. To have it start when you
+   sign in, choose **Start with Windows**.
 3. Right-click the tray icon and choose **Quit** to turn it off. The taskbar
    goes back to exactly how Windows draws it.
 
