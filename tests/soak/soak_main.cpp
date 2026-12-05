@@ -264,7 +264,8 @@ int wmain(int argc, wchar_t** argv) {
     }
     const std::wstring settingsPath = dir + L"\\settings.ini";
     const std::wstring instance = L"soak-" + std::to_wstring(GetCurrentProcessId());
-    const std::wstring arguments = L"--config-dir \"" + dir + L"\" --instance " + instance;
+    // --no-explorer: the soak test must never touch the real taskbar.
+    const std::wstring arguments = L"--config-dir \"" + dir + L"\" --instance " + instance + L" --no-explorer";
     std::printf("Controller: %ls\nSettings:   %ls\n\n", options.exe.c_str(), dir.c_str());
 
     Child controller = Launch(options.exe, arguments, job.Get());
