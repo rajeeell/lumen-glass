@@ -337,6 +337,7 @@ class Tap : public winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCal
 
 UINT g_setEnabledMessage = 0;
 UINT g_statusMessage = 0;
+UINT g_appliedMessage = 0;
 UINT g_dumpMessage = 0;
 UINT g_versionMessage = 0;
 
@@ -380,6 +381,12 @@ LRESULT CALLBACK ControlWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
         std::lock_guard lock(g_targetsMutex);
         return kReplyOk + static_cast<LRESULT>(g_targets.size());
     }
+    if (message == g_appliedMessage && message != 0) {
+        std::lock_guard lock(g_targetsMutex);
+        LRESULT applied = 0;
+        for (const auto& [handle, target] : g_targets) applied += target.applied ? 1 : 0;
+        return kReplyOk + applied;
+    }
     if (message == g_versionMessage && message != 0) return kReplyOk + kProtocolVersion;
     if (message == g_dumpMessage && message != 0) {
         if (g_tap) g_tap->DumpTree();
@@ -393,6 +400,7 @@ void Tap::StartControlWindow() {
     std::call_once(once, [] {
         g_setEnabledMessage = RegisterWindowMessageW(kSetEnabledMessage);
         g_statusMessage = RegisterWindowMessageW(kStatusMessage);
+        g_appliedMessage = RegisterWindowMessageW(kAppliedMessage);
         g_dumpMessage = RegisterWindowMessageW(kDumpTreeMessage);
         g_versionMessage = RegisterWindowMessageW(kVersionMessage);
         HANDLE thread = CreateThread(nullptr, 0, [](void*) -> DWORD {

@@ -29,6 +29,11 @@ inline constexpr wchar_t kSetEnabledMessage[] = L"LumenGlass.Explorer.SetEnabled
 // currently tracks (one per taskbar, so one per monitor showing a taskbar).
 inline constexpr wchar_t kStatusMessage[] = L"LumenGlass.Explorer.Status";
 
+// Returns kReplyOk + the number of tracked taskbar backgrounds that are
+// see-through right now. The change is made on Explorer's UI thread after
+// kSetEnabledMessage returns, so callers that need it wait for this count.
+inline constexpr wchar_t kAppliedMessage[] = L"LumenGlass.Explorer.Applied";
+
 // Writes the taskbar's XAML element tree to %TEMP%\LumenGlass\taskbar-tree.txt.
 // For bug reports, and for finding element names on new Windows builds.
 inline constexpr wchar_t kDumpTreeMessage[] = L"LumenGlass.Explorer.DumpTree";
@@ -37,8 +42,9 @@ inline constexpr wchar_t kDumpTreeMessage[] = L"LumenGlass.Explorer.DumpTree";
 // ignored the message) never looks like success.
 inline constexpr LRESULT kReplyOk = 0x4C470000;
 
-// Version of this protocol. A module from an older build is left alone.
-inline constexpr unsigned kProtocolVersion = 1;
+// Version of this protocol. A module from another version is left alone.
+// 2: added kAppliedMessage.
+inline constexpr unsigned kProtocolVersion = 2;
 inline constexpr wchar_t kVersionMessage[] = L"LumenGlass.Explorer.Version"; // returns kReplyOk + version
 
 } // namespace lumen::explorer

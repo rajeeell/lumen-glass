@@ -35,6 +35,10 @@ class ExplorerLink {
     // Number of taskbar backgrounds the module tracks, or -1 if not connected.
     int TrackedTaskbars();
 
+    // How many of those are see-through right now, or -1 if not connected.
+    // Changes reach Explorer's UI thread shortly after Apply returns.
+    int AppliedTaskbars();
+
     // Asks the module to write the taskbar's element tree to
     // %TEMP%\LumenGlass\taskbar-tree.txt. Loads the module if needed.
     Result DumpTree();
@@ -44,11 +48,13 @@ class ExplorerLink {
   private:
     HWND FindModuleWindow(DWORD explorerPid) const;
     Result Connect(HWND& window, const wchar_t* initializationData);
+    int Count(UINT message);
     bool Send(HWND window, UINT message, WPARAM wParam, LRESULT& reply, LPARAM lParam = 0) const;
 
     std::wstring modulePath_;
     UINT setEnabled_;
     UINT status_;
+    UINT applied_;
     UINT dump_;
     UINT version_;
 };

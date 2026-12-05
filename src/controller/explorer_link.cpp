@@ -29,6 +29,7 @@ DWORD TaskbarProcessId() {
 ExplorerLink::ExplorerLink(std::wstring modulePath)
     : modulePath_(std::move(modulePath)), setEnabled_(RegisterWindowMessageW(explorer::kSetEnabledMessage)),
       status_(RegisterWindowMessageW(explorer::kStatusMessage)),
+      applied_(RegisterWindowMessageW(explorer::kAppliedMessage)),
       dump_(RegisterWindowMessageW(explorer::kDumpTreeMessage)),
       version_(RegisterWindowMessageW(explorer::kVersionMessage)) {}
 
@@ -113,13 +114,17 @@ void ExplorerLink::Restore() {
     }
 }
 
-int ExplorerLink::TrackedTaskbars() {
+int ExplorerLink::Count(UINT message) {
     const DWORD pid = TaskbarProcessId();
     HWND window = pid ? FindModuleWindow(pid) : nullptr;
     LRESULT reply = 0;
-    if (!window || !Send(window, status_, 0, reply) || reply < explorer::kReplyOk) return -1;
+    if (!window || !Send(window, message, 0, reply) || reply < explorer::kReplyOk) return -1;
     return static_cast<int>(reply - explorer::kReplyOk);
 }
+
+int ExplorerLink::TrackedTaskbars() { return Count(status_); }
+
+int ExplorerLink::AppliedTaskbars() { return Count(applied_); }
 
 ExplorerLink::Result ExplorerLink::DumpTree() {
     HWND window = nullptr;
