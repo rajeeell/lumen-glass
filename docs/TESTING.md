@@ -1,0 +1,112 @@
+# Testing
+
+Lumen Glass promises to be light and to never leak. Those promises are checked
+by tests on every pull request, not by hand.
+
+```powershell
+ctest --preset release            # everything
+ctest --preset release -L unit    # unit tests only (under a second)
+ctest --preset release -L soak    # soak test only (about 15 seconds)
+```
+
+Use `--preset debug` to add heap leak checks, and `--preset asan` (after
+`cmake --preset asan` and `cmake --build --preset asan`) to look for memory
+errors.
+
+## Unit tests
+
+`tests/unit` holds tests for the pure code in `src/core`: text decoding, the
+INI parser, settings, command-line options and the glass geometry. They use a
+small built-in harness (`tests/unit/test.h`), so there is nothing to install.
+
+```cpp
+TEST(SettingsAreRead) {
+    CHECK(SettingsFromIni(IniDocument::Parse(L"[General]\nEnabled=0")).enabled == false);
+}
+```
+
+- Run a subset by passing part of a test name:
+  `build\Release\lumen_unit_tests.exe Ini`. A name that matches nothing is an
+  error (exit code 2), so a typo can't look like a pass.
+- In Debug builds, **every test also fails if it leaks heap memory**.
+- `RandomFilesAlwaysGiveUsableSettings` feeds 2,000 random and half-valid
+  files through the settings pipeline. The seed is fixed, so failures always
+  reproduce.
+
+## Soak test
+
+`tests/soak` (`lumen_soak.exe`) runs the real `lumen-glass.exe` with its own
+temporary settings folder and instance name, so it never touches your
+settings or a copy of Lumen Glass you are running. It:
+
+1. checks that the default settings file is written on first run;
+2. checks that a second copy with the same instance name exits with code 3;
+3. checks that a bad argument exits with code 2;
+4. drives the controller 3,000 times through every code path that allocates
+   (settings reload, menu building, icon loading), while rewriting
+   `settings.ini` with valid, broken, random, empty, UTF-16, oversized and
+   missing files, and pretending Explorer restarted;
+5. **fails if private memory, kernel handles, GDI objects or USER objects keep
+   growing.** It compares the second half of the run with the first, because a
+   real leak grows steadily while caches level off;
+6. **fails if the controller uses CPU while idle** (more than 5 ms per second)
+   **or uses more than 25 MB** of private memory;
+7. closes the controller and requires exit code 0. In Debug builds the
+   controller checks its heap at exit and returns 4 if anything leaked.
+
+Options, for longer runs on your machine:
+
+```powershell
+build\Release\lumen_soak.exe build\Release\lumen-glass.exe --cycles 100000 --idle-seconds 60
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--cycles` | 3000 | Exercise cycles |
+| `--idle-seconds` | 10 | Length of the idle measurement |
+| `--max-private-mb` | 25 | Private memory ceiling |
+| `--max-growth-kb` | 64 | Allowed private memory growth over the second half |
+
+### Under AddressSanitizer
+
+AddressSanitizer keeps freed memory aside for a while to catch use after
+free, and reserves a lot of memory for itself. So in the `asan` build, the
+soak test runs with a 4 MB quarantine, a 2 MB growth allowance and no 25 MB
+ceiling. Its job there is finding memory errors; the Release and Debug builds
+check for leaks.
+
+`lumen-glass.exe` has no console, so sanitizer reports are written to
+`build-asan\asan-logs\asan.<process id>`. CI uploads that folder when the job
+fails.
+
+## Testing the tests
+
+A test that never fails proves nothing, so the harness itself was checked by
+planting bugs and confirming each one fails the run:
+
+| Planted bug | Caught by |
+| --- | --- |
+| 256 bytes leaked per cycle | soak: memory growth, and the Debug exit check |
+| One 16-byte leak in the whole run | the Debug exit check (exit code 4) |
+| An event handle leaked per cycle | soak: handle growth |
+| A GDI brush leaked per cycle | soak: GDI growth |
+| An 8-byte heap buffer overflowed by one byte | AddressSanitizer, with file and line in the report |
+| A unit test that leaks 16 bytes | the unit harness's leak check |
+
+When you change the harness, repeat the relevant check.
+
+## Exit codes of lumen-glass.exe
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Closed normally |
+| 1 | Could not start (for example, the window could not be created) |
+| 2 | Bad command-line arguments |
+| 3 | Another copy with the same instance name is already running |
+| 4 | Debug builds only: heap memory was still allocated at exit |
+
+## Measuring by hand
+
+The soak test prints the numbers it measures. For a quick look at a running
+copy, open Task Manager, go to *Details*, and add the *Memory (private working
+set)*, *Handles*, *GDI objects* and *USER objects* columns.

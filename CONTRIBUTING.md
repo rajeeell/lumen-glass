@@ -41,7 +41,14 @@ numbers in the pull request (Task Manager's *Details* tab is enough).
 
 ## Development setup
 
-Build instructions (`docs/BUILDING.md`) arrive together with the first code.
+See [docs/BUILDING.md](docs/BUILDING.md) to build and
+[docs/TESTING.md](docs/TESTING.md) for the tests. In short:
+
+```powershell
+cmake --preset default
+cmake --build --preset release
+ctest --preset release
+```
 
 ## Coding style
 
@@ -51,7 +58,9 @@ Build instructions (`docs/BUILDING.md`) arrive together with the first code.
 - Check every `HRESULT`. Failures in optional features should degrade
   gracefully instead of crashing Explorer, DWM or Lumen Glass.
 - Keep pure logic (layout, math) free of Windows API calls so it can be unit
-  tested in `tests/`.
+  tested in `tests/unit`.
+- Code that allocates or holds handles should be reachable from the soak test
+  (`tests/soak`), so leaks are caught automatically.
 
 ## Branches and commits
 
@@ -65,8 +74,9 @@ Build instructions (`docs/BUILDING.md`) arrive together with the first code.
 ## Pull requests
 
 1. Keep each pull request focused on one change.
-2. Make sure the project builds and the tests pass:
-   `cmake --build --preset release` then `ctest --preset release`.
+2. Make sure the project builds without warnings and the tests pass in both
+   Release and Debug (`ctest --preset release`, `ctest --preset debug`). CI
+   also runs an AddressSanitizer build.
 3. Add an entry under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for
    any user-visible change.
 4. Update the documentation in `docs/` when you change behaviour or

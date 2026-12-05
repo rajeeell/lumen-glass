@@ -43,6 +43,9 @@ No tool can change how an app draws its own content.
 
 ## Documentation
 
+- [Building](docs/BUILDING.md)
+- [Configuration](docs/CONFIGURATION.md)
+- [Testing](docs/TESTING.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Changelog](CHANGELOG.md)
