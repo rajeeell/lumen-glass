@@ -9,6 +9,8 @@
 
 #include <windows.h>
 
+#include <cstdint>
+
 namespace lumen::explorer {
 
 // COM class XAML diagnostics creates inside explorer.exe.
@@ -19,7 +21,7 @@ inline constexpr CLSID kModuleClsid = {
 // Class of the module's message-only window inside explorer.exe.
 inline constexpr wchar_t kWindowClass[] = L"LumenGlass.ExplorerModule";
 
-// wParam 1 makes the taskbar background see-through, 0 restores it exactly.
+// wParam 1 gives the taskbar glass, 0 restores it exactly.
 // lParam is the controller's process id: if that process ends without
 // restoring (killed, crashed), the module restores the taskbar by itself.
 // Returns kReplyOk.
@@ -29,8 +31,8 @@ inline constexpr wchar_t kSetEnabledMessage[] = L"LumenGlass.Explorer.SetEnabled
 // currently tracks (one per taskbar, so one per monitor showing a taskbar).
 inline constexpr wchar_t kStatusMessage[] = L"LumenGlass.Explorer.Status";
 
-// Returns kReplyOk + the number of tracked taskbar backgrounds that are
-// see-through right now. The change is made on Explorer's UI thread after
+// Returns kReplyOk + the number of tracked taskbars that have glass, showing
+// the current look, right now. The change is made on Explorer's UI thread after
 // kSetEnabledMessage returns, so callers that need it wait for this count.
 inline constexpr wchar_t kAppliedMessage[] = L"LumenGlass.Explorer.Applied";
 
@@ -42,9 +44,20 @@ inline constexpr wchar_t kDumpTreeMessage[] = L"LumenGlass.Explorer.DumpTree";
 // ignored the message) never looks like success.
 inline constexpr LRESULT kReplyOk = 0x4C470000;
 
+// The look of the glass, sent as WM_COPYDATA with dwData = kLookDataId before
+// kSetEnabledMessage. Values are sanitized by the module (see GlassLook in
+// core/glass_look.h). Returns kReplyOk.
+inline constexpr ULONG_PTR kLookDataId = 0x4C474C4B;
+struct LookData {
+    float blur;          // DIPs, 0 to 30
+    float tint;          // 0 to 1
+    float highlight;     // 0 to 1
+    uint32_t lightTheme; // 1 if the taskbar uses the light theme
+};
+
 // Version of this protocol. A module from another version is left alone.
-// 2: added kAppliedMessage.
-inline constexpr unsigned kProtocolVersion = 2;
+// 2: added kAppliedMessage. 3: the glass, and its look (LookData).
+inline constexpr unsigned kProtocolVersion = 3;
 inline constexpr wchar_t kVersionMessage[] = L"LumenGlass.Explorer.Version"; // returns kReplyOk + version
 
 } // namespace lumen::explorer

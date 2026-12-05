@@ -66,7 +66,7 @@ add_library(lumen-explorer SHARED
   src/explorer/module.cpp
   src/explorer/lumen-explorer.def)
 target_compile_options(lumen-explorer PRIVATE /bigobj)
-target_link_libraries(lumen-explorer PRIVATE lumen_core windowsapp)
+target_link_libraries(lumen-explorer PRIVATE lumen_core windowsapp dxguid)
 # The controller loads it from its own folder.
 add_dependencies(lumen-glass lumen-explorer)
 

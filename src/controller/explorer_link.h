@@ -7,6 +7,8 @@
 
 #include <string>
 
+#include "core/glass_look.h"
+
 namespace lumen {
 
 // The controller's side of the Explorer module (src/explorer). Loads the
@@ -25,9 +27,9 @@ class ExplorerLink {
     explicit ExplorerLink(std::wstring modulePath);
 
     // Makes sure the module runs in the current Explorer, loading it if
-    // needed, and sets the taskbar background state. Safe to call again, for
-    // example after Explorer restarted.
-    Result Apply(bool seeThrough);
+    // needed, sends the look (if given) and turns the glass on or off. Safe to
+    // call again, for example after Explorer restarted.
+    Result Apply(bool glass, const GlassLook* look = nullptr);
 
     // Restores the taskbar if the module is loaded. Never loads it.
     void Restore();
@@ -35,7 +37,7 @@ class ExplorerLink {
     // Number of taskbar backgrounds the module tracks, or -1 if not connected.
     int TrackedTaskbars();
 
-    // How many of those are see-through right now, or -1 if not connected.
+    // How many of those have glass with the latest look, or -1 if not connected.
     // Changes reach Explorer's UI thread shortly after Apply returns.
     int AppliedTaskbars();
 

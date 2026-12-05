@@ -92,13 +92,24 @@ ExplorerLink::Result ExplorerLink::Connect(HWND& window, const wchar_t* initiali
     return Result::NotResponding;
 }
 
-ExplorerLink::Result ExplorerLink::Apply(bool seeThrough) {
+ExplorerLink::Result ExplorerLink::Apply(bool glass, const GlassLook* look) {
     HWND window = nullptr;
     const Result result = Connect(window, L"");
     if (result != Result::Ok) return result;
     LRESULT reply = 0;
+    if (look) {
+        const GlassLook clean = Sanitize(*look);
+        explorer::LookData data{clean.blur, clean.tint, clean.highlight, clean.lightTheme ? 1u : 0u};
+        COPYDATASTRUCT copy{};
+        copy.dwData = explorer::kLookDataId;
+        copy.cbData = sizeof(data);
+        copy.lpData = &data;
+        if (!Send(window, WM_COPYDATA, 0, reply, reinterpret_cast<LPARAM>(&copy)) || reply != explorer::kReplyOk) {
+            return Result::NotResponding;
+        }
+    }
     // lParam: our process id, so the module restores the taskbar if we are killed.
-    if (!Send(window, setEnabled_, seeThrough ? 1 : 0, reply, static_cast<LPARAM>(GetCurrentProcessId())) ||
+    if (!Send(window, setEnabled_, glass ? 1 : 0, reply, static_cast<LPARAM>(GetCurrentProcessId())) ||
         reply != explorer::kReplyOk) {
         return Result::NotResponding;
     }
