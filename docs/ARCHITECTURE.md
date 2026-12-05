@@ -39,7 +39,7 @@ lumen-glass.exe (controller, runs as the user)
 | `res` | Icon, version information and application manifest |
 | `tests/unit` | Unit tests for `src/core` |
 | `tests/soak` | Soak test that drives the real controller and checks for leaks and idle cost |
-| `tests/live` | Live test of the Explorer module on the real taskbar (run by hand) |
+| `tests/live` | Live tests on the real desktop: the Explorer module, Explorer restarts and Start with Windows (run by hand) |
 | `tools` | Scripts, such as the icon generator |
 
 The controller wakes only for window messages: the tray icon, Explorer

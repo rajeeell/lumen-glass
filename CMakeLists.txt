@@ -53,6 +53,7 @@ set(lumen_core_sources
   src/core/glass_look.cpp
   src/core/options.cpp
   src/core/settings.cpp
+  src/core/startup.cpp
   src/core/taskbar_targets.cpp
   src/core/text.cpp)
 add_library(lumen_core STATIC ${lumen_core_sources})
@@ -72,6 +73,7 @@ add_executable(lumen-glass WIN32
   src/controller/main.cpp
   src/controller/explorer_link.cpp
   src/controller/settings_store.cpp
+  src/controller/startup_entry.cpp
   src/controller/tray_icon.cpp
   res/lumen-glass.rc
   res/lumen-glass.manifest)
@@ -99,9 +101,10 @@ if(LUMEN_BUILD_TESTS)
     tests/unit/glass_look_tests.cpp
     tests/unit/options_tests.cpp
     tests/unit/settings_tests.cpp
+    tests/unit/startup_tests.cpp
     tests/unit/taskbar_targets_tests.cpp
     tests/unit/text_tests.cpp)
-  target_link_libraries(lumen_unit_tests PRIVATE lumen_core)
+  target_link_libraries(lumen_unit_tests PRIVATE lumen_core shell32)
   add_test(NAME unit COMMAND lumen_unit_tests)
   set_tests_properties(unit PROPERTIES LABELS unit TIMEOUT 120)
 

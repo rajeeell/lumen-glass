@@ -160,6 +160,23 @@ to 9 seconds (the module loads once the new Explorer has started its XAML,
 which varies); Debug and AddressSanitizer builds exited cleanly, with no
 sanitizer reports.
 
+### Start with Windows test
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\live\start_with_windows.ps1 -Dir build\Debug
+```
+
+**This writes the `LumenGlass` value in your Run key**, and puts back
+whatever was there when it ends. Quit any running copy of Lumen Glass first.
+It runs the **Start with Windows** menu command through `WM_COMMAND` and
+checks that turning it on writes the right command (with `--config-dir`),
+clears a "disabled" choice made in Task Manager, that turning it off removes
+the entry and nothing is left behind, and that `lumen-glass.exe` exits with
+code 0. Run it after changing `src/controller/startup_entry.*`.
+
+It does not sign out and back in. The command it writes is checked by unit
+tests (`tests/unit/startup_tests.cpp`), which split it the way Windows does.
+
 ## Testing the tests
 
 A test that never fails proves nothing, so the harness itself was checked by

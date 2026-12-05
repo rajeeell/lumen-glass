@@ -67,6 +67,22 @@ Colors) and changes when you switch.
 - If you delete the file, Lumen Glass writes a fresh default one the next time
   it loads settings.
 
+## Start with Windows
+
+Off by default. Choose **Start with Windows** in the tray icon's menu to
+have Lumen Glass start when you sign in; choose it again to stop. It adds a
+`LumenGlass` entry to your own startup list
+(`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`), so it needs no
+administrator rights, and it shows up in Task Manager's *Startup apps* page,
+where you can turn it off too.
+
+- The entry starts the copy of `lumen-glass.exe` you turned it on from. If
+  you move the program, the menu shows it unchecked: turn it on again.
+- A copy started with `--config-dir` (a portable copy) starts with the same
+  settings folder.
+- Turning it on from the menu also clears a "disabled" choice made in Task
+  Manager. Turning it off removes the entry completely.
+
 ## Command line
 
 ```

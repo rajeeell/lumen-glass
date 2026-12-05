@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // lumen-glass.exe, the controller. It owns the tray icon and the settings,
-// and loads the Explorer module that makes the taskbar see-through. It stays
+// and loads the Explorer module that gives the taskbar glass. It stays
 // idle: no polling, no GPU device. It wakes only when a window message
 // arrives (the only timer is a short retry while Explorer is starting).
 
@@ -19,6 +19,7 @@
 
 #include "controller/explorer_link.h"
 #include "controller/settings_store.h"
+#include "controller/startup_entry.h"
 #include "controller/tray_icon.h"
 #include "core/options.h"
 #include "resource.h"
@@ -54,6 +55,7 @@ enum MenuCommand : UINT {
     kMenuReload,
     kMenuAbout,
     kMenuQuit,
+    kMenuStartWithWindows,
 };
 
 // Exit codes, also documented in docs/TESTING.md.
@@ -99,9 +101,12 @@ bool TaskbarUsesLightTheme() {
 
 class Controller {
   public:
-    Controller(HINSTANCE instance, std::wstring configDirectory, bool useExplorer)
+    // `startup` is null for test instances: only the normal copy of Lumen Glass
+    // offers to start with Windows.
+    Controller(HINSTANCE instance, std::wstring configDirectory, bool useExplorer,
+               std::unique_ptr<StartupEntry> startup)
         : instance_(instance), store_(std::move(configDirectory)),
-          tray_(instance, IDI_LUMEN_GLASS, kTrayCallback) {
+          tray_(instance, IDI_LUMEN_GLASS, kTrayCallback), startup_(std::move(startup)) {
         if (useExplorer) explorer_ = std::make_unique<ExplorerLink>(PathNextToExecutable(kExplorerModuleFile));
     }
 
@@ -172,6 +177,8 @@ class Controller {
             lightTheme_ = TaskbarUsesLightTheme();
             if (HMENU menu = BuildMenu()) DestroyMenu(menu);
             tray_.ReloadImage();
+            // Reads (never writes) the startup entry, so the soak test covers that code.
+            StartupEntry(ExecutablePath(), std::wstring()).Enabled();
             return static_cast<LRESULT>(++exerciseCount_);
         }
 
@@ -198,6 +205,10 @@ class Controller {
                 ShowMenu(POINT{GET_X_LPARAM(wParam), GET_Y_LPARAM(wParam)});
                 break;
             }
+            return 0;
+        case WM_COMMAND:
+            // The menu runs its commands directly; this lets tests run them too.
+            if (HIWORD(wParam) == 0 && lParam == 0) RunCommand(LOWORD(wParam));
             return 0;
         case WM_TIMER:
             if (wParam == kTaskbarRetryTimer) {
@@ -275,6 +286,10 @@ class Controller {
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, kMenuOpenSettings, L"Open settings file");
         AppendMenuW(menu, MF_STRING, kMenuReload, L"Reload settings");
+        if (startup_) {
+            const UINT checked = startup_->Enabled() ? MF_CHECKED : MF_UNCHECKED;
+            AppendMenuW(menu, MF_STRING | checked, kMenuStartWithWindows, L"Start with Windows");
+        }
         AppendMenuW(menu, MF_STRING, kMenuAbout, L"About Lumen Glass");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, kMenuQuit, L"Quit");
@@ -309,6 +324,17 @@ class Controller {
         case kMenuQuit:
             DestroyWindow(hwnd_);
             break;
+        case kMenuStartWithWindows:
+            ToggleStartWithWindows();
+            break;
+        }
+    }
+
+    void ToggleStartWithWindows() {
+        if (!startup_) return;
+        if (!startup_->SetEnabled(!startup_->Enabled())) {
+            MessageBoxW(hwnd_, L"Lumen Glass could not change whether it starts with Windows.", kProductName,
+                        MB_OK | MB_ICONWARNING);
         }
     }
 
@@ -347,6 +373,7 @@ class Controller {
     unsigned long long exerciseCount_ = 0;
     bool aboutOpen_ = false;
     std::unique_ptr<ExplorerLink> explorer_; // null with --no-explorer
+    std::unique_ptr<StartupEntry> startup_;  // null for test instances
     ExplorerLink::Result taskbarResult_ = ExplorerLink::Result::Ok;
     int taskbarRetries_ = 0;
     bool lightTheme_ = TaskbarUsesLightTheme();
@@ -401,7 +428,14 @@ int Run(HINSTANCE instance) {
 
     int exitCode = kExitStartupFailed;
     {
-        Controller controller(instance, directory, !parsed.value.noExplorer);
+        // Only the normal copy offers to start with Windows; a portable copy
+        // starts with its own settings folder.
+        std::unique_ptr<StartupEntry> startup;
+        if (parsed.value.instance == L"default") {
+            startup = std::make_unique<StartupEntry>(ExecutablePath(),
+                                                     parsed.value.configDir.empty() ? std::wstring() : directory);
+        }
+        Controller controller(instance, directory, !parsed.value.noExplorer, std::move(startup));
         if (controller.Create()) {
             MSG msg;
             BOOL got;

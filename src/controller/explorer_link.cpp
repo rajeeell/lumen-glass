@@ -166,18 +166,23 @@ const wchar_t* ExplorerLink::Describe(Result result) {
     return L"unknown";
 }
 
-std::wstring PathNextToExecutable(const wchar_t* fileName) {
+std::wstring ExecutablePath() {
     std::wstring path(MAX_PATH, L'\0');
     for (;;) {
         const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
         if (length == 0) return {};
         if (length < path.size()) {
             path.resize(length);
-            break;
+            return path;
         }
         if (path.size() >= 32768) return {};
         path.resize(path.size() * 2);
     }
+}
+
+std::wstring PathNextToExecutable(const wchar_t* fileName) {
+    const std::wstring path = ExecutablePath();
+    if (path.empty()) return {};
     const size_t slash = path.find_last_of(L"\\/");
     return (slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1)) + fileName;
 }

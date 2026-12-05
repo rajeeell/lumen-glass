@@ -61,6 +61,9 @@ class ExplorerLink {
     UINT version_;
 };
 
+// Full path of the running executable, or empty if it cannot be read.
+std::wstring ExecutablePath();
+
 // Path of a file next to the running executable.
 std::wstring PathNextToExecutable(const wchar_t* fileName);
 

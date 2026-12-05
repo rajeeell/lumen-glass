@@ -10,6 +10,10 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **Start with Windows** in the tray menu (off by default): adds Lumen Glass
+  to your own startup list, which needs no administrator rights and also
+  shows in Task Manager. Turning it off removes the entry completely. See
+  [docs/CONFIGURATION.md](docs/CONFIGURATION.md#start-with-windows).
 - Explorer module (`lumen-explorer.dll`): gives the Windows 11 taskbar glass.
   What is behind the taskbar shows through frosted and slightly more vivid,
   under a tint that keeps icons readable, with a bright top edge and a soft
