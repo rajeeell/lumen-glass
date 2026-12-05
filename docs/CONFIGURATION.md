@@ -10,10 +10,10 @@ The file is created with comments and default values the first time Lumen
 Glass runs. To edit it, choose **Open settings file** from the tray icon's
 menu, save your changes, then choose **Reload settings**.
 
-> **Pre-release note:** in the current development builds, `Enabled` and
-> `Taskbar` work: they make the taskbar background see-through. The other
-> settings are read but take effect in later releases; see the
-> [roadmap](ROADMAP.md).
+> **Pre-release note:** in the current development builds, `Enabled`,
+> `Taskbar`, `Blur`, `Tint` and `Highlight` work: they give the taskbar
+> glass. The other settings are read but take effect in later releases; see
+> the [roadmap](ROADMAP.md).
 
 ## Settings
 
@@ -29,18 +29,25 @@ Windows=1
 
 [Glass]
 Blur=8
+Tint=20
+Highlight=60
 Refraction=14
 ```
 
 | Section | Key | Values | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `General` | `Enabled` | on/off | `1` | Master switch. `0` turns every effect off. |
-| `Surfaces` | `Taskbar` | on/off | `1` | Glass on the taskbar. Today: makes its background see-through ([how](EXPLORER.md)) |
+| `Surfaces` | `Taskbar` | on/off | `1` | Glass on the taskbar ([how](EXPLORER.md)) |
 | `Surfaces` | `Start` | on/off | `1` | Glass on the Start menu |
 | `Surfaces` | `Flyouts` | on/off | `1` | Glass on quick settings, the notification center and context menus |
 | `Surfaces` | `Windows` | on/off | `1` | Glass on app title bars and frames |
-| `Glass` | `Blur` | 0 to 30 | `8` | How frosted the glass is (the blur's standard deviation, in DIPs) |
-| `Glass` | `Refraction` | 0 to 40 | `14` | How far the glass edge bends what is behind it, in DIPs |
+| `Glass` | `Blur` | 0 to 30 | `8` | How frosted the glass is (the blur's standard deviation, in DIPs). `0` is clear glass |
+| `Glass` | `Tint` | 0 to 100 | `20` | How much the glass darkens what is behind it (lightens it in the light theme), so icons and text stay readable |
+| `Glass` | `Highlight` | 0 to 100 | `60` | Brightness of the light on the glass: the bright top edge, the glow under it and the sheen. `0` turns it off |
+| `Glass` | `Refraction` | 0 to 40 | `14` | How far the glass edge bends what is behind it, in DIPs. Not used yet |
+
+The glass follows Windows' light or dark mode (Settings > Personalization >
+Colors) and changes when you switch.
 
 ## How the file is read
 
@@ -72,7 +79,7 @@ lumen-glass --dump-taskbar
 | `--config-dir <folder>` | Read `settings.ini` from another folder, for example for a portable copy |
 | `--instance <name>` | Run a separate copy beside the normal one. Used by the tests. 1 to 32 letters, digits, `.`, `-` or `_` |
 | `--no-explorer` | Leave the taskbar alone. Used by the tests |
-| `--dump-taskbar` | Write the taskbar's element tree to `%TEMP%umenglass	askbar-tree.txt` and exit. useful for bug reports |
+| `--dump-taskbar` | Write the taskbar's element tree to `%TEMP%\LumenGlass\taskbar-tree.txt` and exit. Useful for bug reports |
 | `--help` | Show the options |
 
 Only one copy runs per instance name. Starting a second one does nothing

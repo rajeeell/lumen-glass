@@ -44,7 +44,7 @@ ctest --test-dir build -C Release --output-on-failure
 | CMake option | Default | Meaning |
 | --- | --- | --- |
 | `LUMEN_BUILD_TESTS` | `ON` | Build the unit tests and the soak test |
-| `LUMEN_ASAN` | `OFF` | Build everything with AddressSanitizer |
+| `LUMEN_ASAN` | `OFF` | Build with AddressSanitizer (everything but the Explorer module, which runs inside Explorer) |
 
 ## Troubleshooting
 
