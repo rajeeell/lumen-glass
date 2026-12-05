@@ -29,6 +29,56 @@ constexpr float kSheenAlpha = 0.22f; // the broad sheen over the top half
 constexpr float kGlowHeight = 6.0f;  // DIPs
 constexpr float kSheenEnd = 0.6f;    // of the height
 
+// Panels hold text, so their tint is stronger: this much of what the tint
+// setting leaves clear is tinted too.
+constexpr float kPanelExtraTint = 0.25f;
+constexpr float kPanelSheenAlpha = 0.14f;
+constexpr float kPanelSheenEnd = 0.3f;
+constexpr float kPanelBottomRimAlpha = 0.3f;
+
+float SafeScale(float rasterScale) {
+    return std::isfinite(rasterScale) && rasterScale >= 0.5f && rasterScale <= 8.0f ? rasterScale : 1.0f;
+}
+
+GlassLayer Backdrop(const GlassLook& look) {
+    GlassLayer backdrop;
+    backdrop.kind = GlassLayer::Kind::Backdrop;
+    backdrop.blur = look.blur;
+    backdrop.saturation = kSaturation;
+    return backdrop;
+}
+
+// Darkens the glass in the dark theme and lightens it in the light theme, so
+// icons and text stay readable on any background.
+GlassLayer Tint(const GlassLook& look, float strength) {
+    GlassLayer tint;
+    tint.kind = GlassLayer::Kind::Solid;
+    const uint8_t level = look.lightTheme ? 255 : 0;
+    tint.color = {Alpha(strength), level, level, level};
+    return tint;
+}
+
+// White fading out downwards. height 0 means the full height.
+GlassLayer WhiteFade(float alpha, float height, float gradientEnd) {
+    GlassLayer layer;
+    layer.kind = GlassLayer::Kind::Gradient;
+    layer.height = height;
+    layer.color = {Alpha(alpha), 255, 255, 255};
+    layer.endColor = {0, 255, 255, 255};
+    layer.gradientEnd = gradientEnd;
+    return layer;
+}
+
+// A white line one physical pixel thick along the top or bottom edge.
+GlassLayer Line(float alpha, float rasterScale, bool fromBottom) {
+    GlassLayer line;
+    line.kind = GlassLayer::Kind::Solid;
+    line.height = 1.0f / rasterScale;
+    line.fromBottom = fromBottom;
+    line.color = {Alpha(alpha), 255, 255, 255};
+    return line;
+}
+
 } // namespace
 
 GlassLook Sanitize(GlassLook look) {
@@ -50,48 +100,34 @@ GlassLook LookFromSettings(const Settings& settings, bool lightTheme) {
 
 std::vector<GlassLayer> TaskbarGlassLayers(const GlassLook& input, float rasterScale) {
     const GlassLook look = Sanitize(input);
-    if (!std::isfinite(rasterScale) || rasterScale < 0.5f || rasterScale > 8.0f) rasterScale = 1.0f;
+    rasterScale = SafeScale(rasterScale);
 
     std::vector<GlassLayer> layers;
-
-    GlassLayer backdrop;
-    backdrop.kind = GlassLayer::Kind::Backdrop;
-    backdrop.blur = look.blur;
-    backdrop.saturation = kSaturation;
-    layers.push_back(backdrop);
-
-    // Tint: darkens the glass in the dark theme and lightens it in the light
-    // theme, so the taskbar's icons and text stay readable on any background.
-    if (look.tint > 0.0f) {
-        GlassLayer tint;
-        tint.kind = GlassLayer::Kind::Solid;
-        const uint8_t level = look.lightTheme ? 255 : 0;
-        tint.color = {Alpha(look.tint), level, level, level};
-        layers.push_back(tint);
-    }
+    layers.push_back(Backdrop(look));
+    if (look.tint > 0.0f) layers.push_back(Tint(look, look.tint));
 
     // Light catching the glass: a broad sheen, a soft glow under the top
     // edge, and a thin bright rim on the edge itself.
     if (look.highlight > 0.0f) {
-        GlassLayer sheen;
-        sheen.kind = GlassLayer::Kind::Gradient;
-        sheen.color = {Alpha(kSheenAlpha * look.highlight), 255, 255, 255};
-        sheen.endColor = {0, 255, 255, 255};
-        sheen.gradientEnd = kSheenEnd;
-        layers.push_back(sheen);
+        layers.push_back(WhiteFade(kSheenAlpha * look.highlight, 0.0f, kSheenEnd));
+        layers.push_back(WhiteFade(kGlowAlpha * look.highlight, kGlowHeight, 1.0f));
+        layers.push_back(Line(kRimAlpha * look.highlight, rasterScale, false));
+    }
+    return layers;
+}
 
-        GlassLayer glow;
-        glow.kind = GlassLayer::Kind::Gradient;
-        glow.height = kGlowHeight;
-        glow.color = {Alpha(kGlowAlpha * look.highlight), 255, 255, 255};
-        glow.endColor = {0, 255, 255, 255};
-        layers.push_back(glow);
+std::vector<GlassLayer> PanelGlassLayers(const GlassLook& input, float rasterScale) {
+    const GlassLook look = Sanitize(input);
+    rasterScale = SafeScale(rasterScale);
 
-        GlassLayer rim;
-        rim.kind = GlassLayer::Kind::Solid;
-        rim.height = 1.0f / rasterScale;
-        rim.color = {Alpha(kRimAlpha * look.highlight), 255, 255, 255};
-        layers.push_back(rim);
+    std::vector<GlassLayer> layers;
+    layers.push_back(Backdrop(look));
+    layers.push_back(Tint(look, look.tint + (1.0f - look.tint) * kPanelExtraTint));
+    if (look.highlight > 0.0f) {
+        layers.push_back(WhiteFade(kPanelSheenAlpha * look.highlight, 0.0f, kPanelSheenEnd));
+        layers.push_back(WhiteFade(kGlowAlpha * look.highlight, kGlowHeight, 1.0f));
+        layers.push_back(Line(kRimAlpha * look.highlight, rasterScale, false));
+        layers.push_back(Line(kPanelBottomRimAlpha * look.highlight, rasterScale, true));
     }
     return layers;
 }

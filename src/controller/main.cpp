@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // lumen-glass.exe, the controller. It owns the tray icon and the settings,
-// and loads the Explorer module that gives the taskbar glass. It stays
-// idle: no polling, no GPU device. It wakes only when a window message
-// arrives (the only timer is a short retry while Explorer is starting).
+// and loads the module that gives the taskbar and the Start menu glass. It
+// stays idle: no polling, no GPU device. It wakes only when a window message
+// arrives (the only timers are short retries while a shell process starts).
 
 #include <windows.h>
 #include <objbase.h>
@@ -12,6 +12,7 @@
 #include <windowsx.h>
 
 #include <cwchar>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -47,8 +48,9 @@ constexpr wchar_t kProjectUrl[] = L"https://github.com/rajeeell/lumen-glass";
 constexpr wchar_t kExerciseMessage[] = L"LumenGlass.Exercise";
 
 constexpr UINT kTrayCallback = WM_APP + 1;
-constexpr UINT_PTR kTaskbarRetryTimer = 1;
-constexpr int kMaxTaskbarRetries = 15;
+constexpr UINT kHostEnded = WM_APP + 2; // wParam: the surface whose host process ended
+constexpr UINT_PTR kRetryTimerBase = 1; // one retry timer per surface: base + surface
+constexpr int kMaxRetries = 15;
 constexpr wchar_t kExplorerModuleFile[] = L"lumen-explorer.dll";
 
 enum MenuCommand : UINT {
@@ -58,6 +60,7 @@ enum MenuCommand : UINT {
     kMenuQuit,
     kMenuStartWithWindows,
     kMenuRetryTaskbar,
+    kMenuRetryStart,
 };
 
 // Exit codes, also documented in docs/TESTING.md.
@@ -117,9 +120,10 @@ long long NowSeconds() {
     return static_cast<long long>(ticks / 10000000ULL) - 11644473600LL;
 }
 
-// Whether the taskbar uses the light theme (Settings > Personalization >
-// Colors > "Choose your default Windows mode"). Dark if it cannot be read.
-bool TaskbarUsesLightTheme() {
+// Whether the taskbar and Start use the light theme (Settings >
+// Personalization > Colors > "Choose your default Windows mode"). Dark if it
+// cannot be read.
+bool ShellUsesLightTheme() {
     DWORD value = 0;
     DWORD size = sizeof(value);
     if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
@@ -129,18 +133,41 @@ bool TaskbarUsesLightTheme() {
     return value != 0;
 }
 
+// How the user sees each surface named.
+const wchar_t* SurfaceTitle(Surface surface) { return surface == Surface::Taskbar ? L"Taskbar" : L"Start"; }
+
+// One surface that gets glass: its link to the module, retries and crash guard.
+struct SurfaceState {
+    Surface surface = Surface::Taskbar;
+    std::unique_ptr<ExplorerLink> link; // null with --no-explorer
+    ExplorerLink::Result result = ExplorerLink::Result::Ok;
+    int retries = 0;
+    CrashGuard guard;
+    UniqueHandle host;     // the process the module was loaded into, to read how it ended
+    DWORD hostPid = 0;
+    HANDLE wait = nullptr; // Start: a thread-pool wait for that process to end
+    HWND notify = nullptr; // where the wait posts kHostEnded
+};
+
 class Controller {
   public:
     // `startup` is null for test instances: only the normal copy of Lumen Glass
     // offers to start with Windows.
-    Controller(HINSTANCE instance, std::wstring configDirectory, bool useExplorer,
+    Controller(HINSTANCE instance, std::wstring configDirectory, bool useShell,
                std::unique_ptr<StartupEntry> startup)
         : instance_(instance), store_(std::move(configDirectory)),
           tray_(instance, IDI_LUMEN_GLASS, kTrayCallback), startup_(std::move(startup)) {
-        if (useExplorer) explorer_ = std::make_unique<ExplorerLink>(PathNextToExecutable(kExplorerModuleFile));
+        for (const Surface surface : kAllSurfaces) {
+            SurfaceState& state = State(surface);
+            state.surface = surface;
+            if (useShell) {
+                state.link = std::make_unique<ExplorerLink>(PathNextToExecutable(kExplorerModuleFile), surface);
+            }
+        }
     }
 
     ~Controller() {
+        for (SurfaceState& state : surfaces_) StopWatching(state);
         if (hwnd_) DestroyWindow(hwnd_);
         if (classRegistered_) UnregisterClassW(kWindowClass, instance_);
     }
@@ -152,7 +179,7 @@ class Controller {
         taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
         exerciseMessage_ = RegisterWindowMessageW(kExerciseMessage);
 
-        LoadCrashGuard();
+        LoadCrashGuards();
         // Settings first, so the file exists by the time anyone can see our window.
         ReloadSettings();
 
@@ -172,13 +199,17 @@ class Controller {
         }
         // When elevated, let Explorer (which is not) still reach us.
         if (taskbarCreated_) ChangeWindowMessageFilterEx(hwnd_, taskbarCreated_, MSGFLT_ALLOW, nullptr);
+        for (SurfaceState& state : surfaces_) state.notify = hwnd_;
 
         tray_.Show(hwnd_, Tooltip()); // may fail if Explorer is not running yet; retried on TaskbarCreated
-        ApplyTaskbar();
+        ApplyAll();
         return true;
     }
 
   private:
+    SurfaceState& State(Surface surface) { return surfaces_[static_cast<size_t>(surface)]; }
+    const SurfaceState& State(Surface surface) const { return surfaces_[static_cast<size_t>(surface)]; }
+
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
         if (message == WM_NCCREATE) {
             auto* self = static_cast<Controller*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
@@ -199,31 +230,34 @@ class Controller {
         if (message == taskbarCreated_ && taskbarCreated_ != 0) {
             // Explorer (re)started: the old icon and the old module are gone.
             tray_.Show(hwnd_, Tooltip());
-            CheckExplorerExit();
-            taskbarRetries_ = 0;
-            ApplyTaskbar();
+            SurfaceState& taskbar = State(Surface::Taskbar);
+            CheckHostExit(taskbar);
+            taskbar.retries = 0;
+            Apply(taskbar);
             return 0;
         }
         if (message == exerciseMessage_ && exerciseMessage_ != 0) {
             ReloadSettings();
-            lightTheme_ = TaskbarUsesLightTheme();
+            lightTheme_ = ShellUsesLightTheme();
             if (HMENU menu = BuildMenu()) DestroyMenu(menu);
             tray_.ReloadImage();
             // Reads (never writes) the startup entry, so the soak test covers that code.
             StartupEntry(ExecutablePath(), std::wstring()).Enabled();
             std::wstring guardText;
-            if (ReadTextFile(GuardPath(), guardText)) CrashGuardFromIni(IniDocument::Parse(guardText));
+            if (ReadTextFile(GuardPath(), guardText)) {
+                const IniDocument ini = IniDocument::Parse(guardText);
+                for (const Surface surface : kAllSurfaces) CrashGuardFromIni(ini, surface);
+            }
             return static_cast<LRESULT>(++exerciseCount_);
         }
 
         if (message == WM_SETTINGCHANGE && lParam &&
             std::wcscmp(reinterpret_cast<const wchar_t*>(lParam), L"ImmersiveColorSet") == 0) {
             // Light or dark mode may have changed; the glass tint follows it.
-            const bool light = TaskbarUsesLightTheme();
+            const bool light = ShellUsesLightTheme();
             if (light != lightTheme_) {
                 lightTheme_ = light;
-                taskbarRetries_ = 0;
-                ApplyTaskbar();
+                ApplyAll();
             }
             return 0;
         }
@@ -240,22 +274,35 @@ class Controller {
                 break;
             }
             return 0;
+        case kHostEnded:
+            // A host we loaded the module into ended (only Start is watched
+            // this way; Explorer announces its return with TaskbarCreated).
+            if (wParam < std::size(surfaces_)) {
+                SurfaceState& state = surfaces_[wParam];
+                CheckHostExit(state);
+                state.retries = 0;
+                Apply(state); // the new host may still be starting: retried
+            }
+            return 0;
         case WM_COMMAND:
             // The menu runs its commands directly; this lets tests run them too.
             if (HIWORD(wParam) == 0 && lParam == 0) RunCommand(LOWORD(wParam));
             return 0;
         case WM_TIMER:
-            if (wParam == kTaskbarRetryTimer) {
-                KillTimer(hwnd_, kTaskbarRetryTimer);
-                ApplyTaskbar();
+            if (wParam >= kRetryTimerBase && wParam < kRetryTimerBase + std::size(surfaces_)) {
+                KillTimer(hwnd_, wParam);
+                Apply(surfaces_[wParam - kRetryTimerBase]);
             }
             return 0;
         case WM_CLOSE:
             DestroyWindow(hwnd_);
             return 0;
         case WM_DESTROY:
-            KillTimer(hwnd_, kTaskbarRetryTimer);
-            if (explorer_) explorer_->Restore(); // leave the taskbar as Windows draws it
+            for (SurfaceState& state : surfaces_) {
+                KillTimer(hwnd_, RetryTimer(state));
+                StopWatching(state);
+                if (state.link) state.link->Restore(); // leave the shell as Windows draws it
+            }
             tray_.Hide();
             PostQuitMessage(kExitOk);
             return 0;
@@ -263,38 +310,54 @@ class Controller {
         return DefWindowProcW(hwnd_, message, wParam, lParam);
     }
 
+    static UINT_PTR RetryTimer(const SurfaceState& state) {
+        return kRetryTimerBase + static_cast<UINT_PTR>(state.surface);
+    }
+
     void ReloadSettings() {
         const LoadResult result = store_.Load();
         settings_ = result.settings;
         status_ = result.status;
-        if (hwnd_) {
-            taskbarRetries_ = 0;
-            ApplyTaskbar();
-        }
+        if (hwnd_) ApplyAll();
         tray_.SetTooltip(Tooltip());
     }
 
-    // Brings the taskbar in line with the settings. Explorer may still be
+    bool SurfaceSetting(Surface surface) const {
+        return surface == Surface::Taskbar ? settings_.taskbar : settings_.start;
+    }
+
+    // The crash guard keeps the module out of a surface once it turned off.
+    bool Wanted(const SurfaceState& state) const {
+        return settings_.enabled && SurfaceSetting(state.surface) && !state.guard.off;
+    }
+
+    void ApplyAll() {
+        for (SurfaceState& state : surfaces_) {
+            state.retries = 0;
+            Apply(state);
+        }
+    }
+
+    // Brings one surface in line with the settings. Its process may still be
     // starting (after sign-in or a restart), so failures are retried a few
     // times, two seconds apart. Nothing runs once it worked or gave up.
-    void ApplyTaskbar() {
-        if (!explorer_ || !hwnd_) return;
-        // The crash guard keeps the module out of Explorer once it turned off.
-        if (settings_.enabled && settings_.taskbar && !guard_.off) {
+    void Apply(SurfaceState& state) {
+        if (!state.link || !hwnd_) return;
+        if (Wanted(state)) {
             const GlassLook look = LookFromSettings(settings_, lightTheme_);
-            taskbarResult_ = explorer_->Apply(true, &look);
-            if (taskbarResult_ == ExplorerLink::Result::Ok) WatchExplorer();
+            state.result = state.link->Apply(true, &look);
+            if (state.result == ExplorerLink::Result::Ok) Watch(state);
         } else {
-            explorer_->Restore();
-            watchedExplorer_.Reset(); // an idle module is not watched
-            taskbarResult_ = ExplorerLink::Result::Ok;
+            state.link->Restore();
+            StopWatching(state); // an idle module is not watched
+            state.result = ExplorerLink::Result::Ok;
         }
-        const bool transient = taskbarResult_ == ExplorerLink::Result::NoTaskbar ||
-                               taskbarResult_ == ExplorerLink::Result::LoadFailed ||
-                               taskbarResult_ == ExplorerLink::Result::NotResponding;
-        if (transient && taskbarRetries_ < kMaxTaskbarRetries) {
-            ++taskbarRetries_;
-            SetTimer(hwnd_, kTaskbarRetryTimer, 2000, nullptr);
+        const bool transient = state.result == ExplorerLink::Result::NoHost ||
+                               state.result == ExplorerLink::Result::LoadFailed ||
+                               state.result == ExplorerLink::Result::NotResponding;
+        if (transient && state.retries < kMaxRetries) {
+            ++state.retries;
+            SetTimer(hwnd_, RetryTimer(state), 2000, nullptr);
         }
         tray_.SetTooltip(Tooltip());
     }
@@ -310,13 +373,19 @@ class Controller {
             break;
         }
         if (!settings_.enabled) return text + L"Off (turned off in settings)";
-        if (explorer_ && settings_.taskbar && guard_.off) {
-            return text + L"Taskbar glass off: Explorer crashed twice";
+        std::vector<std::wstring> problems;
+        for (const SurfaceState& state : surfaces_) {
+            if (!state.link || !SurfaceSetting(state.surface)) continue;
+            const std::wstring title = SurfaceTitle(state.surface);
+            if (state.guard.off) {
+                problems.push_back(title + L" glass off: it crashed twice");
+            } else if (state.result != ExplorerLink::Result::Ok) {
+                problems.push_back(title + L": " + ExplorerLink::Describe(state.result));
+            }
         }
-        if (explorer_ && settings_.taskbar && taskbarResult_ != ExplorerLink::Result::Ok) {
-            return text + L"Taskbar: " + ExplorerLink::Describe(taskbarResult_);
-        }
-        return text + L"On";
+        if (problems.empty()) return text + L"On";
+        for (size_t i = 0; i < problems.size(); ++i) text += (i ? L"\n" : L"") + problems[i];
+        return text; // the tray cuts it at 127 characters
     }
 
     HMENU BuildMenu() const {
@@ -324,10 +393,16 @@ class Controller {
         if (!menu) return nullptr;
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Lumen Glass " LUMEN_VERSION_WSTRING);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        if (explorer_ && guard_.off) {
+        bool retries = false;
+        if (State(Surface::Taskbar).link && State(Surface::Taskbar).guard.off) {
             AppendMenuW(menu, MF_STRING, kMenuRetryTaskbar, L"Turn taskbar glass back on");
-            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            retries = true;
         }
+        if (State(Surface::Start).link && State(Surface::Start).guard.off) {
+            AppendMenuW(menu, MF_STRING, kMenuRetryStart, L"Turn Start glass back on");
+            retries = true;
+        }
+        if (retries) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, kMenuOpenSettings, L"Open settings file");
         AppendMenuW(menu, MF_STRING, kMenuReload, L"Reload settings");
         if (startup_) {
@@ -372,7 +447,10 @@ class Controller {
             ToggleStartWithWindows();
             break;
         case kMenuRetryTaskbar:
-            RetryTaskbar();
+            Retry(State(Surface::Taskbar));
+            break;
+        case kMenuRetryStart:
+            Retry(State(Surface::Start));
             break;
         }
     }
@@ -381,52 +459,83 @@ class Controller {
 
     std::wstring GuardPath() const { return store_.Directory() + L"\\safety.ini"; }
 
-    void LoadCrashGuard() {
+    void LoadCrashGuards() {
         std::wstring text;
-        guard_ = ReadTextFile(GuardPath(), text) ? CrashGuardFromIni(IniDocument::Parse(text)) : CrashGuard{};
-        if (ForgetAfterUpdate(guard_, WindowsBuild(), LUMEN_VERSION_WSTRING)) SaveCrashGuard();
+        const IniDocument ini = IniDocument::Parse(ReadTextFile(GuardPath(), text) ? text : std::wstring());
+        bool changed = false;
+        for (SurfaceState& state : surfaces_) {
+            state.guard = CrashGuardFromIni(ini, state.surface);
+            changed = ForgetAfterUpdate(state.guard, WindowsBuild(), LUMEN_VERSION_WSTRING) || changed;
+        }
+        if (changed) SaveCrashGuards();
     }
 
-    void SaveCrashGuard() const {
-        WriteTextFileAtomically(GuardPath(), CrashGuardToIni(guard_)); // on failure it lasts this session
+    void SaveCrashGuards() const {
+        // On failure the state lasts this session.
+        WriteTextFileAtomically(GuardPath(),
+                                CrashGuardsToIni(State(Surface::Taskbar).guard, State(Surface::Start).guard));
     }
 
-    // Keeps a handle to the Explorer the module runs in, to read how it ended.
-    // Nothing waits on it: it is checked when the taskbar comes back.
-    void WatchExplorer() {
-        HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr);
-        DWORD pid = 0;
-        if (tray) GetWindowThreadProcessId(tray, &pid);
-        if (!pid || (watchedExplorer_ && pid == watchedPid_)) return;
-        watchedExplorer_.Reset(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
-        watchedPid_ = watchedExplorer_ ? pid : 0;
+    static void CALLBACK OnHostEnded(void* context, BOOLEAN) {
+        const auto* state = static_cast<const SurfaceState*>(context);
+        PostMessageW(state->notify, kHostEnded, static_cast<WPARAM>(state->surface), 0);
     }
 
-    // The taskbar was created again. If the Explorer that had the module has
-    // ended, counts a crash; two close together turn the taskbar glass off.
-    void CheckExplorerExit() {
-        if (!watchedExplorer_ || WaitForSingleObject(watchedExplorer_.Get(), 0) != WAIT_OBJECT_0) return;
-        DWORD exitCode = 0;
-        const bool known = GetExitCodeProcess(watchedExplorer_.Get(), &exitCode) != FALSE;
-        watchedExplorer_.Reset();
-        watchedPid_ = 0;
-        if (!known) return;
-        const ExitVerdict verdict = RecordExplorerExit(guard_, exitCode, NowSeconds(), WindowsBuild(),
-                                                       LUMEN_VERSION_WSTRING);
-        if (verdict == ExitVerdict::Ignored) return;
-        SaveCrashGuard();
-        if (verdict == ExitVerdict::TurnedOff) {
-            tray_.Notify(L"Taskbar glass turned off",
-                         L"Explorer stopped unexpectedly twice while Lumen Glass was running, so the taskbar "
-                         L"is back to normal. To try again, choose \"Turn taskbar glass back on\" in the menu.");
+    // Keeps a handle to the process the module runs in, to read how it ended.
+    // Explorer is checked when the taskbar comes back (TaskbarCreated). The
+    // Start menu's host has no such signal, so a thread-pool wait, which costs
+    // nothing until it fires, says when it ends.
+    void Watch(SurfaceState& state) {
+        const DWORD pid = state.link->HostProcessId();
+        if (!pid || (state.host && pid == state.hostPid)) return;
+        StopWatching(state);
+        state.host.Reset(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+        if (!state.host) return;
+        state.hostPid = pid;
+        if (state.surface != Surface::Taskbar &&
+            !RegisterWaitForSingleObject(&state.wait, state.host.Get(), &Controller::OnHostEnded, &state, INFINITE,
+                                         WT_EXECUTEONLYONCE)) {
+            state.wait = nullptr;
         }
     }
 
-    void RetryTaskbar() {
-        guard_ = CrashGuard{};
-        SaveCrashGuard();
-        taskbarRetries_ = 0;
-        ApplyTaskbar();
+    static void StopWatching(SurfaceState& state) {
+        // INVALID_HANDLE_VALUE: waits for a running callback, so it never sees freed state.
+        if (state.wait) UnregisterWaitEx(state.wait, INVALID_HANDLE_VALUE);
+        state.wait = nullptr;
+        state.host.Reset();
+        state.hostPid = 0;
+    }
+
+    // The surface's host may have ended. If it crashed, counts it; two close
+    // together turn that surface's glass off.
+    void CheckHostExit(SurfaceState& state) {
+        if (!state.host || WaitForSingleObject(state.host.Get(), 0) != WAIT_OBJECT_0) return;
+        DWORD exitCode = 0;
+        const bool known = GetExitCodeProcess(state.host.Get(), &exitCode) != FALSE;
+        StopWatching(state);
+        if (!known) return;
+        const ExitVerdict verdict = RecordHostExit(state.guard, exitCode, NowSeconds(), WindowsBuild(),
+                                                   LUMEN_VERSION_WSTRING);
+        if (verdict == ExitVerdict::Ignored) return;
+        SaveCrashGuards();
+        if (verdict != ExitVerdict::TurnedOff) return;
+        if (state.surface == Surface::Taskbar) {
+            tray_.Notify(L"Taskbar glass turned off",
+                         L"Explorer stopped unexpectedly twice while Lumen Glass was running, so the taskbar "
+                         L"is back to normal. To try again, choose \"Turn taskbar glass back on\" in the menu.");
+        } else {
+            tray_.Notify(L"Start glass turned off",
+                         L"The Start menu stopped unexpectedly twice while Lumen Glass was running, so Start "
+                         L"is back to normal. To try again, choose \"Turn Start glass back on\" in the menu.");
+        }
+    }
+
+    void Retry(SurfaceState& state) {
+        state.guard = CrashGuard{};
+        SaveCrashGuards();
+        state.retries = 0;
+        Apply(state);
     }
 
     void ToggleStartWithWindows() {
@@ -471,15 +580,27 @@ class Controller {
     UINT exerciseMessage_ = 0;
     unsigned long long exerciseCount_ = 0;
     bool aboutOpen_ = false;
-    std::unique_ptr<ExplorerLink> explorer_; // null with --no-explorer
-    std::unique_ptr<StartupEntry> startup_;  // null for test instances
-    ExplorerLink::Result taskbarResult_ = ExplorerLink::Result::Ok;
-    int taskbarRetries_ = 0;
-    bool lightTheme_ = TaskbarUsesLightTheme();
-    CrashGuard guard_;
-    UniqueHandle watchedExplorer_; // the Explorer the module was loaded into
-    DWORD watchedPid_ = 0;
+    std::unique_ptr<StartupEntry> startup_; // null for test instances
+    bool lightTheme_ = ShellUsesLightTheme();
+    SurfaceState surfaces_[std::size(kAllSurfaces)]; // indexed by Surface
 };
+
+// --dump-taskbar and --dump-start.
+int DumpTree(Surface surface) {
+    ExplorerLink link(PathNextToExecutable(kExplorerModuleFile), surface);
+    const ExplorerLink::Result result = link.DumpTree();
+    const std::wstring name = SurfaceName(surface);
+    if (result == ExplorerLink::Result::Ok) {
+        wchar_t temp[MAX_PATH + 1]{};
+        GetTempPathW(MAX_PATH + 1, temp);
+        Report(std::wstring(L"The element tree is being written to ") + temp + L"LumenGlass\\" + name +
+                   L"-tree.txt",
+               false);
+        return kExitOk;
+    }
+    Report(L"Could not dump the " + name + L" tree: " + ExplorerLink::Describe(result), true);
+    return kExitStartupFailed;
+}
 
 int Run(HINSTANCE instance) {
     std::vector<std::wstring> args;
@@ -497,20 +618,8 @@ int Run(HINSTANCE instance) {
         Report(std::wstring(CommandLineHelp()), false);
         return kExitOk;
     }
-    if (parsed.value.dumpTaskbar) {
-        ExplorerLink link(PathNextToExecutable(kExplorerModuleFile));
-        const ExplorerLink::Result result = link.DumpTree();
-        wchar_t temp[MAX_PATH + 1]{};
-        GetTempPathW(MAX_PATH + 1, temp);
-        if (result == ExplorerLink::Result::Ok) {
-            Report(std::wstring(L"The taskbar's element tree is being written to ") + temp +
-                       L"LumenGlass\\taskbar-tree.txt",
-                   false);
-            return kExitOk;
-        }
-        Report(std::wstring(L"Could not dump the taskbar: ") + ExplorerLink::Describe(result), true);
-        return kExitStartupFailed;
-    }
+    if (parsed.value.dumpTaskbar) return DumpTree(Surface::Taskbar);
+    if (parsed.value.dumpStart) return DumpTree(Surface::Start);
 
     const std::wstring directory = parsed.value.configDir.empty() ? DefaultConfigDirectory()
                                                                   : AbsolutePath(parsed.value.configDir);

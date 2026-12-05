@@ -1,18 +1,19 @@
 // Copyright 2026 The Lumen Glass Authors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Live test for the Explorer module, run by hand on a real desktop (not in
-// CI): it changes the real taskbar. It loads lumen-explorer.dll into the
-// running Explorer if needed, then:
+// Live test for the module, run by hand on a real desktop (not in CI): it
+// changes the real taskbar or Start menu. It loads lumen-explorer.dll into
+// the surface's process (Explorer, or the Start menu's host) if needed, then:
 //
-//   1. checks the module answers and tracks at least one taskbar, and that
-//      the taskbar's thumbnail popup is not among them;
-//   2. turns the taskbar see-through and back many times, checking a pixel
-//      of the taskbar changes and comes back exactly;
-//   3. fails if Explorer's private memory, handles, GDI or USER objects grow;
-//   4. leaves the taskbar as Windows draws it.
+//   1. checks the module answers and tracks the right elements: one per
+//      taskbar, not the thumbnail popup's; one or two Start panels;
+//   2. turns the glass on and off, checking (taskbar only, as Start is
+//      closed) that a pixel of the taskbar changes and comes back exactly;
+//   3. repeats that many times and fails if the host's private memory,
+//      handles, GDI or USER objects grow;
+//   4. leaves the surface as Windows draws it.
 //
-// Usage: lumen_explorer_live [--cycles N]
+// Usage: lumen_explorer_live [--cycles N] [--surface taskbar|start]
 // lumen-explorer.dll must be next to this program.
 
 #include <windows.h>
@@ -57,7 +58,7 @@ Sample Measure(HANDLE process) {
 }
 
 void Print(const char* label, const Sample& s) {
-    std::printf("  %-8s Explorer private %9.1f KB  handles %5lu  GDI %4lu  USER %4lu\n", label,
+    std::printf("  %-8s host private %9.1f KB  handles %5lu  GDI %4lu  USER %4lu\n", label,
                 s.privateBytes / 1024.0, s.handles, s.gdi, s.user);
 }
 
@@ -76,7 +77,7 @@ COLORREF TaskbarPixel(HWND tray) {
 // DWM a moment to put it on screen. Returns false on timeout.
 bool Settle(ExplorerLink& link, int expected) {
     for (int i = 0; i < 100; ++i) {
-        if (link.AppliedTaskbars() == expected) {
+        if (link.AppliedTargets() == expected) {
             Sleep(150);
             return true;
         }
@@ -117,46 +118,65 @@ DWORD LastInput() {
 int wmain(int argc, wchar_t** argv) {
     SetProcessDPIAware();
     int cycles = 1000;
-    if (argc == 3 && std::wcscmp(argv[1], L"--cycles") == 0) cycles = _wtoi(argv[2]);
-    if (cycles <= 0) {
-        std::printf("Usage: lumen_explorer_live [--cycles N]\n");
+    Surface surface = Surface::Taskbar;
+    bool usage = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::wcscmp(argv[i], L"--cycles") == 0 && i + 1 < argc) {
+            cycles = _wtoi(argv[++i]);
+        } else if (std::wcscmp(argv[i], L"--surface") == 0 && i + 1 < argc) {
+            ++i;
+            if (std::wcscmp(argv[i], L"start") == 0) surface = Surface::Start;
+            else if (std::wcscmp(argv[i], L"taskbar") != 0) usage = true;
+        } else {
+            usage = true;
+        }
+    }
+    if (usage || cycles <= 0) {
+        std::printf("Usage: lumen_explorer_live [--cycles N] [--surface taskbar|start]\n");
         return 2;
     }
+    const bool taskbar = surface == Surface::Taskbar;
+    std::printf("surface: %ls\n", SurfaceName(surface));
 
+    ExplorerLink link(PathNextToExecutable(L"lumen-explorer.dll"), surface);
     HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr);
-    DWORD pid = 0;
-    if (tray) GetWindowThreadProcessId(tray, &pid);
-    UniqueHandle explorer(pid ? OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid) : nullptr);
-    if (!explorer) {
-        std::printf("Explorer's taskbar is not running.\n");
+    const DWORD pid = link.HostProcessId();
+    UniqueHandle host(pid ? OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid) : nullptr);
+    if (!host || (taskbar && !tray)) {
+        std::printf("The %ls is not running.\n", SurfaceName(surface));
         return 1;
     }
 
-    ExplorerLink link(PathNextToExecutable(L"lumen-explorer.dll"));
-
     std::printf("[1] connect\n");
-    const COLORREF before = TaskbarPixel(tray);
+    const COLORREF before = taskbar ? TaskbarPixel(tray) : 0;
     const ExplorerLink::Result connected = link.Apply(false);
     if (connected != ExplorerLink::Result::Ok) {
         std::printf("FAIL: could not reach the module: %ls\n", ExplorerLink::Describe(connected));
         return 1;
     }
-    const int tracked = link.TrackedTaskbars();
-    std::printf("  tracking %d taskbar background(s)\n", tracked);
-    Check(tracked >= 1, "the module found no taskbar background");
-    // One per monitor with a taskbar; the thumbnail popup has a
-    // background of the same name, which must not be counted.
-    const int monitors = GetSystemMetrics(SM_CMONITORS);
-    Check(tracked <= monitors, "the module tracks more backgrounds than there are monitors (popup included?)");
+    const int tracked = link.TrackedTargets();
+    std::printf("  tracking %d background(s)\n", tracked);
+    Check(tracked >= 1, "the module found no background");
+    if (taskbar) {
+        // One per monitor with a taskbar; the thumbnail popup has a
+        // background of the same name, which must not be counted.
+        const int monitors = GetSystemMetrics(SM_CMONITORS);
+        Check(tracked <= monitors, "the module tracks more backgrounds than there are monitors (popup included?)");
+    } else {
+        // The menu, and the side panel when it is shown.
+        Check(tracked <= 2, "the module tracks more than the Start menu's two panels");
+    }
 
-    std::printf("[2] see-through and back\n");
-    Check(link.Apply(true) == ExplorerLink::Result::Ok, "turning the taskbar see-through failed");
-    Check(Settle(link, tracked), "the module did not report every taskbar see-through");
-    const COLORREF on = TaskbarPixel(tray);
+    std::printf("[2] glass on and off\n");
+    Check(link.Apply(true) == ExplorerLink::Result::Ok, "turning the glass on failed");
+    Check(Settle(link, tracked), "the module did not report glass on every background");
+    const COLORREF on = taskbar ? TaskbarPixel(tray) : 0;
     link.Restore();
-    Check(Settle(link, 0), "the module did not report every taskbar restored");
-    const COLORREF off = TaskbarPixel(tray);
-    if (!Readable(before) || !Readable(on) || !Readable(off)) {
+    Check(Settle(link, 0), "the module did not report every background restored");
+    const COLORREF off = taskbar ? TaskbarPixel(tray) : 0;
+    if (!taskbar) {
+        std::printf("  (Start is closed: no pixel check; see docs/TESTING.md for checking it by eye)\n");
+    } else if (!Readable(before) || !Readable(on) || !Readable(off)) {
         Check(false, "cannot read the screen (is the PC locked or the display off?)");
     } else {
         std::printf("  pixel before %06lX, see-through %06lX, restored %06lX\n", before, on, off);
@@ -182,7 +202,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     Check(Settle(link, 0), "the module did not settle after the warm-up");
     const DWORD inputBefore = LastInput();
-    const Sample start = Measure(explorer.Get());
+    const Sample start = Measure(host.Get());
     for (int i = 0; i < cycles; ++i) {
         if (!cycle(i)) {
             Check(false, "the module stopped answering");
@@ -196,32 +216,32 @@ int wmain(int argc, wchar_t** argv) {
         link.Restore();
     }
     Sleep(1000);
-    const Sample end = Measure(explorer.Get());
+    const Sample end = Measure(host.Get());
     const bool touched = LastInput() != inputBefore;
     Print("start", start);
     Print("end", end);
     const double growthKb = (static_cast<double>(end.privateBytes) - static_cast<double>(start.privateBytes)) / 1024.0;
-    std::printf("  Explorer private growth %.1f KB over %d cycles\n", growthKb, cycles);
+    std::printf("  host private growth %.1f KB over %d cycles\n", growthKb, cycles);
     bool inconclusive = false;
     if (touched) {
         // Not a pass: nothing was shown about the module's memory.
         inconclusive = true;
-        std::printf("  the keyboard or mouse was used during the cycles, so these counts include Explorer's\n"
+        std::printf("  the keyboard or mouse was used during the cycles, so these counts include the shell's\n"
                     "  own work; growth not checked. Run again without touching the PC.\n");
     } else {
-        // Explorer is a busy process with its own caches, so allow some noise.
-        Check(growthKb <= 1024.0, "Explorer's private memory grew by more than 1 MB");
-        Check(end.handles <= start.handles + 10, "Explorer's handle count grew");
-        Check(end.gdi <= start.gdi + 5, "Explorer's GDI object count grew");
-        Check(end.user <= start.user + 5, "Explorer's USER object count grew");
+        // The shell is busy, with its own caches, so allow some noise.
+        Check(growthKb <= 1024.0, "the host's private memory grew by more than 1 MB");
+        Check(end.handles <= start.handles + 10, "the host's handle count grew");
+        Check(end.gdi <= start.gdi + 5, "the host's GDI object count grew");
+        Check(end.user <= start.user + 5, "the host's USER object count grew");
     }
-    Check(link.TrackedTaskbars() == tracked, "the number of tracked taskbars changed");
+    Check(link.TrackedTargets() == tracked, "the number of tracked backgrounds changed");
 
     std::printf("[4] restore\n");
     link.Restore();
-    Check(Settle(link, 0), "the module did not report every taskbar restored");
-    const COLORREF last = TaskbarPixel(tray);
-    Check(!Readable(last) || last == before, "the taskbar was not restored at the end");
+    Check(Settle(link, 0), "the module did not report every background restored");
+    const COLORREF last = taskbar ? TaskbarPixel(tray) : 0;
+    Check(!taskbar || !Readable(last) || last == before, "the taskbar was not restored at the end");
 
     if (g_failures == 0 && inconclusive) {
         std::printf("\nINCONCLUSIVE (no failures, but memory and objects were not checked)\n");
