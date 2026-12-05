@@ -89,9 +89,10 @@ live stress test instead.
 ## Live tests of the Explorer module
 
 `tests/live` checks the Explorer module against the real taskbar, so these
-tests are **not** part of `ctest` or CI. Run both by hand on your desktop,
-with the PC unlocked, after changing anything in `src/explorer` or
-`src/controller/explorer_link.*`.
+tests are **not** part of `ctest` or CI. Run them by hand on your desktop,
+with the PC unlocked: the stress and restart tests after changing anything
+in `src/explorer` or `src/controller/explorer_link.*`, and the others after
+changing what they cover (each section says what).
 
 Windows keeps `lumen-explorer.dll` loaded until Explorer restarts, so after
 rebuilding the module, restart Explorer first, or the old module is tested.
@@ -160,6 +161,30 @@ to 9 seconds (the module loads once the new Explorer has started its XAML,
 which varies); Debug and AddressSanitizer builds exited cleanly, with no
 sanitizer reports.
 
+### Crash guard test
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\live\crash_guard.ps1 -Dir build\Debug
+```
+
+**This ends Explorer four times, which closes open File Explorer windows.**
+Quit any running copy of Lumen Glass first. It ends Explorer with chosen exit
+codes (`TerminateProcess`), which is how a crash looks to Lumen Glass without
+crashing anything for real, and checks that:
+
+1. a kill (exit code -1, as Task Manager does) is not counted and the glass
+   comes back;
+2. one crash (access violation) is counted and the glass still comes back;
+3. a second crash (a XAML failure code) turns the glass off: the module is
+   not loaded into the new Explorer;
+4. it stays off when Lumen Glass restarts;
+5. **Turn taskbar glass back on** brings it back and resets the count;
+6. Lumen Glass exits with code 0 and the taskbar is restored.
+
+Run it after changing the crash guard. Results on the machine this was
+written on: passed with the Debug build and the AddressSanitizer build (no
+sanitizer reports).
+
 ### Start with Windows test
 
 ```powershell
@@ -198,7 +223,7 @@ Real bugs the live tests caught:
 | --- | --- |
 | The glass attached afresh on every change (Explorer kept about 0.9 KB each time) | live stress test: Explorer's memory grew 2.7 MB over 3,000 cycles |
 | An AddressSanitizer build of the module, which Explorer cannot load | restart test: the taskbar never got glass |
-| The lock screen's picture read as the taskbar, so a pixel check passed | the locked-session check now added to both live tests |
+| The lock screen's picture read as the taskbar, so a pixel check passed | the locked-session check now in the stress and restart tests |
 
 When you change the harness, repeat the relevant check.
 

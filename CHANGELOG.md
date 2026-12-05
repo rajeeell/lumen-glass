@@ -10,6 +10,11 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **Crash guard:** if Explorer crashes twice within 15 minutes while the
+  taskbar glass is on, Lumen Glass stops loading its module, says so in a
+  notification, and offers **Turn taskbar glass back on** in the menu. It
+  remembers this in `safety.ini` and forgets it after a Windows or Lumen
+  Glass update. See [docs/EXPLORER.md](docs/EXPLORER.md#the-crash-guard).
 - **Start with Windows** in the tray menu (off by default): adds Lumen Glass
   to your own startup list, which needs no administrator rights and also
   shows in Task Manager. Turning it off removes the entry completely. See

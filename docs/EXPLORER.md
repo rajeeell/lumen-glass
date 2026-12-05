@@ -134,6 +134,38 @@ rules:
 - **It does no work while idle.** It runs only when the taskbar's elements
   change or the controller sends a message.
 
+### The crash guard
+
+If something goes wrong anyway, Lumen Glass stops instead of taking the
+taskbar down again and again.
+
+The controller keeps a handle to the Explorer it loaded the module into.
+When the taskbar is created again (Explorer restarted), it reads how that
+Explorer ended. A crash's exit code (an exception or fail-fast code, such as
+an access violation or a XAML failure) is counted; a normal restart or a kill
+from Task Manager is not. Nothing waits or polls in the meantime.
+
+**Two crashes within 15 minutes** while the glass was on turn the taskbar
+glass off:
+
+- the module is no longer loaded, so the new Explorer runs untouched;
+- a notification says so, the tray tooltip says *Taskbar glass off*, and the
+  menu offers **Turn taskbar glass back on**;
+- the state is kept in `safety.ini` next to `settings.ini`, so it lasts
+  when Lumen Glass or Windows restarts;
+- it is forgotten by itself when Windows or Lumen Glass is updated, since the
+  update may have fixed the problem.
+
+The rules are in [`src/core/crash_guard.cpp`](../src/core/crash_guard.cpp)
+and are unit tested; `tests/live/crash_guard.ps1` checks them against real
+Explorer exits.
+
+### Graphics resets
+
+The glass lives in Explorer's own composition tree, so it survives a graphics
+driver reset (for example *Win+Ctrl+Shift+B*): tested, the taskbar looked the
+same before and after.
+
 ## Finding element names on a new Windows build
 
 Windows updates can rename taskbar elements. To see the current names:

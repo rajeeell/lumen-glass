@@ -83,6 +83,14 @@ where you can turn it off too.
 - Turning it on from the menu also clears a "disabled" choice made in Task
   Manager. Turning it off removes the entry completely.
 
+## safety.ini
+
+Lumen Glass also writes `safety.ini` in the same folder: the state of its
+crash guard, which turns the taskbar glass off if Explorer crashes twice in
+15 minutes while it runs ([details](EXPLORER.md#the-crash-guard)). It is not
+a settings file. To turn the glass back on, choose **Turn taskbar glass back
+on** in the tray menu, or delete the file and restart Lumen Glass.
+
 ## Command line
 
 ```
