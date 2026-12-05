@@ -49,6 +49,7 @@ configure_file(src/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/version.h 
 
 # Pure code with no Windows calls: unit tested.
 set(lumen_core_sources
+  src/core/crash_guard.cpp
   src/core/geometry.cpp
   src/core/glass_look.cpp
   src/core/options.cpp
@@ -97,6 +98,7 @@ if(LUMEN_BUILD_TESTS)
 
   add_executable(lumen_unit_tests
     tests/unit/test_main.cpp
+    tests/unit/crash_guard_tests.cpp
     tests/unit/geometry_tests.cpp
     tests/unit/glass_look_tests.cpp
     tests/unit/options_tests.cpp

@@ -28,6 +28,9 @@ class TrayIcon {
     // Changes the tooltip. Remembered for the next Show() if hidden.
     void SetTooltip(const std::wstring& tooltip);
 
+    // Shows a warning notification from the icon. Does nothing if hidden.
+    void Notify(const std::wstring& title, const std::wstring& text);
+
     // Loads the icon image again and swaps it in.
     void ReloadImage();
 

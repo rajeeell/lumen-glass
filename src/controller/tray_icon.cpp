@@ -63,6 +63,16 @@ void TrayIcon::SetTooltip(const std::wstring& tooltip) {
     Shell_NotifyIconW(NIM_MODIFY, &data);
 }
 
+void TrayIcon::Notify(const std::wstring& title, const std::wstring& text) {
+    if (!visible_) return;
+    NOTIFYICONDATAW data = Data(NIF_INFO);
+    // szInfoTitle holds 64 characters and szInfo 256, terminators included.
+    wcsncpy_s(data.szInfoTitle, title.c_str(), _TRUNCATE);
+    wcsncpy_s(data.szInfo, text.c_str(), _TRUNCATE);
+    data.dwInfoFlags = NIIF_WARNING;
+    Shell_NotifyIconW(NIM_MODIFY, &data);
+}
+
 void TrayIcon::ReloadImage() {
     if (!visible_) return;
     HICON old = icon_;
