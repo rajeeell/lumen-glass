@@ -1,0 +1,88 @@
+// Copyright 2026 The Lumen Glass Authors
+// SPDX-License-Identifier: Apache-2.0
+
+#include "core/settings.h"
+#include "test.h"
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <random>
+#include <vector>
+
+using namespace lumen;
+
+TEST(DefaultSettingsFileParsesToDefaults) {
+    CHECK(SettingsFromIni(IniDocument::Parse(DefaultSettingsText())) == Settings{});
+}
+
+TEST(EmptyFileGivesDefaults) { CHECK(SettingsFromIni(IniDocument::Parse(L"")) == Settings{}); }
+
+TEST(SettingsAreRead) {
+    const Settings s = SettingsFromIni(IniDocument::Parse(L"[General]\nEnabled=off\n"
+                                                          L"[Surfaces]\nTaskbar=no\nStart=0\n"
+                                                          L"Flyouts=FALSE\nWindows=0\n"
+                                                          L"[Glass]\nBlur=3.5\nRefraction=20\n"));
+    CHECK(!s.enabled && !s.taskbar && !s.start && !s.flyouts && !s.windows);
+    CHECK(s.blur == 3.5f);
+    CHECK(s.refraction == 20.0f);
+}
+
+TEST(InvalidValuesKeepDefaults) {
+    const Settings s = SettingsFromIni(IniDocument::Parse(
+        L"[Surfaces]\nTaskbar=maybe\n[Glass]\nBlur=lots\nRefraction=12px\n"));
+    CHECK(s.taskbar == Settings{}.taskbar);
+    CHECK(s.blur == Settings{}.blur);
+    CHECK(s.refraction == Settings{}.refraction);
+}
+
+TEST(OutOfRangeValuesAreClamped) {
+    const Settings s =
+        SettingsFromIni(IniDocument::Parse(L"[Glass]\nBlur=-4\nRefraction=1e9\n"));
+    CHECK(s.blur == 0.0f);
+    CHECK(s.refraction == 40.0f);
+}
+
+TEST(NonFiniteValuesBecomeDefaults) {
+    Settings s;
+    s.blur = std::numeric_limits<float>::quiet_NaN();
+    s.refraction = std::numeric_limits<float>::infinity();
+    const Settings out = Sanitize(s);
+    CHECK(out.blur == Settings{}.blur);
+    CHECK(out.refraction == Settings{}.refraction);
+    CHECK(SettingsFromIni(IniDocument::Parse(L"[Glass]\nBlur=nan\n")).blur == Settings{}.blur);
+}
+
+TEST(ParseBoolAcceptsCommonSpellings) {
+    for (const wchar_t* yes : {L"1", L"true", L"TRUE", L"Yes", L"on"}) CHECK(ParseBool(yes, false));
+    for (const wchar_t* no : {L"0", L"false", L"No", L"OFF"}) CHECK(!ParseBool(no, true));
+    CHECK(ParseBool(L"", true));
+    CHECK(!ParseBool(L"2", false));
+}
+
+TEST(ParseFloatRequiresWholeText) {
+    CHECK(ParseFloat(L"12.5", 0) == 12.5f);
+    CHECK(ParseFloat(L"12.5x", 1) == 1.0f);
+    CHECK(ParseFloat(L"", 1) == 1.0f);
+    CHECK(ParseFloat(std::wstring(100, L'1'), 1) == 1.0f); // absurdly long input is rejected
+}
+
+// Feeds random bytes through the whole settings pipeline. Whatever the file
+// holds, the result must be a usable configuration. The seed is fixed so a
+// failure always reproduces.
+TEST(RandomFilesAlwaysGiveUsableSettings) {
+    std::mt19937 rng(20261205);
+    const std::string alphabet = "[]=;#\r\n \t01.eE+-GlassBlurRefractionSurfacesTaskbar\xC3\xA9\xFF";
+    for (int round = 0; round < 2000; ++round) {
+        std::vector<uint8_t> bytes(rng() % 512);
+        const bool structured = round % 2 == 0; // half random bytes, half INI-like noise
+        for (auto& b : bytes) {
+            b = structured ? static_cast<uint8_t>(alphabet[rng() % alphabet.size()])
+                           : static_cast<uint8_t>(rng());
+        }
+        if (round % 7 == 0 && bytes.size() >= 2) { bytes[0] = 0xFF; bytes[1] = 0xFE; } // UTF-16 BOM
+        const Settings s = SettingsFromIni(IniDocument::Parse(DecodeTextFile(bytes)));
+        CHECK(std::isfinite(s.blur) && s.blur >= 0.0f && s.blur <= 30.0f);
+        CHECK(std::isfinite(s.refraction) && s.refraction >= 0.0f && s.refraction <= 40.0f);
+    }
+}
