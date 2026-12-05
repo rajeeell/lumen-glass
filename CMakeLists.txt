@@ -43,6 +43,7 @@ add_library(lumen_core STATIC
   src/core/geometry.cpp
   src/core/options.cpp
   src/core/settings.cpp
+  src/core/taskbar_targets.cpp
   src/core/text.cpp)
 target_include_directories(lumen_core PUBLIC src)
 target_link_libraries(lumen_core PUBLIC lumen_build_options)
@@ -50,6 +51,7 @@ target_link_libraries(lumen_core PUBLIC lumen_build_options)
 # The controller: tray icon and settings.
 add_executable(lumen-glass WIN32
   src/controller/main.cpp
+  src/controller/explorer_link.cpp
   src/controller/settings_store.cpp
   src/controller/tray_icon.cpp
   res/lumen-glass.rc
@@ -57,7 +59,17 @@ add_executable(lumen-glass WIN32
 target_include_directories(lumen-glass PRIVATE res ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(lumen-glass PRIVATE lumen_core comctl32 ole32 shell32)
 
-set(lumen_executables lumen-glass)
+# The Explorer module, loaded into explorer.exe to make the taskbar see-through.
+# It uses C++/WinRT, which ships with the Windows SDK.
+add_library(lumen-explorer SHARED
+  src/explorer/module.cpp
+  src/explorer/lumen-explorer.def)
+target_compile_options(lumen-explorer PRIVATE /bigobj)
+target_link_libraries(lumen-explorer PRIVATE lumen_core windowsapp)
+# The controller loads it from its own folder.
+add_dependencies(lumen-glass lumen-explorer)
+
+set(lumen_executables lumen-glass lumen-explorer)
 
 if(LUMEN_BUILD_TESTS)
   enable_testing()
@@ -67,6 +79,7 @@ if(LUMEN_BUILD_TESTS)
     tests/unit/geometry_tests.cpp
     tests/unit/options_tests.cpp
     tests/unit/settings_tests.cpp
+    tests/unit/taskbar_targets_tests.cpp
     tests/unit/text_tests.cpp)
   target_link_libraries(lumen_unit_tests PRIVATE lumen_core)
   add_test(NAME unit COMMAND lumen_unit_tests)
@@ -95,7 +108,13 @@ if(LUMEN_BUILD_TESTS)
       "ASAN_OPTIONS=quarantine_size_mb=4:log_path=asan-logs/asan")
   endif()
 
-  list(APPEND lumen_executables lumen_unit_tests lumen_soak)
+  # Live test of the Explorer module. It changes the real taskbar, so it is not
+  # part of ctest or CI: run it by hand (see docs/TESTING.md).
+  add_executable(lumen_explorer_live tests/live/explorer_live.cpp src/controller/explorer_link.cpp)
+  target_link_libraries(lumen_explorer_live PRIVATE lumen_core)
+  add_dependencies(lumen_explorer_live lumen-explorer)
+
+  list(APPEND lumen_executables lumen_unit_tests lumen_soak lumen_explorer_live)
 endif()
 
 if(LUMEN_ASAN)
