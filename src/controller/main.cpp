@@ -33,6 +33,7 @@
 #define LUMEN_CHECK_LEAKS 1
 #include <crtdbg.h>
 
+#include "win/crt_debug.h"
 #endif
 
 namespace lumen {
