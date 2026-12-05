@@ -36,12 +36,18 @@ jobs:
       - name: Soak test
         run: ctest --preset ${{ matrix.preset }} -L soak --verbose
 
-      - name: Upload lumen-glass.exe
+      # A test build anyone can download from the run's summary page.
+      - name: Package
+        if: matrix.preset == 'release'
+        shell: pwsh
+        run: ./tools/package.ps1 -BuildDir build/Release -OutDir dist
+
+      - name: Upload package
         if: matrix.preset == 'release'
         uses: actions/upload-artifact@v4
         with:
           name: lumen-glass-${{ github.sha }}
-          path: build/Release/lumen-glass.exe
+          path: dist/LumenGlass-*-x64/
           if-no-files-found: error
 
   asan:
