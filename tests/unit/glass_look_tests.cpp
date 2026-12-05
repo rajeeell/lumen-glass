@@ -1,0 +1,140 @@
+// Copyright 2026 The Lumen Glass Authors
+// SPDX-License-Identifier: Apache-2.0
+
+#include "core/glass_look.h"
+#include "test.h"
+
+#include <cmath>
+#include <limits>
+#include <vector>
+
+using namespace lumen;
+
+namespace {
+
+using Kind = GlassLayer::Kind;
+
+int Count(const std::vector<GlassLayer>& layers, Kind kind) {
+    int n = 0;
+    for (const auto& layer : layers) n += layer.kind == kind ? 1 : 0;
+    return n;
+}
+
+// The thinnest layer, which is the rim line. A layer with height 0 if there
+// is none.
+GlassLayer Rim(const std::vector<GlassLayer>& layers) {
+    GlassLayer rim;
+    for (const auto& layer : layers) {
+        if (layer.height > 0.0f && (rim.height == 0.0f || layer.height < rim.height)) rim = layer;
+    }
+    return rim;
+}
+
+} // namespace
+
+TEST(DefaultLookMatchesDefaultSettings) {
+    CHECK(LookFromSettings(Settings{}, false) == GlassLook{});
+}
+
+TEST(LookFollowsSettings) {
+    Settings s;
+    s.blur = 12.0f;
+    s.tint = 50.0f;
+    s.highlight = 25.0f;
+    const GlassLook look = LookFromSettings(s, true);
+    CHECK(look.blur == 12.0f);
+    CHECK(look.tint == 0.5f);
+    CHECK(look.highlight == 0.25f);
+    CHECK(look.lightTheme);
+}
+
+TEST(LookIsSanitized) {
+    GlassLook look;
+    look.blur = std::numeric_limits<float>::quiet_NaN();
+    look.tint = 7.0f;
+    look.highlight = -1.0f;
+    const GlassLook out = Sanitize(look);
+    CHECK(out.blur == GlassLook{}.blur);
+    CHECK(out.tint == 1.0f);
+    CHECK(out.highlight == 0.0f);
+}
+
+TEST(BackdropComesFirstAndFillsTheTaskbar) {
+    const auto layers = TaskbarGlassLayers(GlassLook{}, 1.0f);
+    CHECK(!layers.empty());
+    CHECK(layers.front().kind == Kind::Backdrop);
+    CHECK(layers.front().top == 0.0f && layers.front().height == 0.0f);
+    CHECK(layers.front().blur == GlassLook{}.blur);
+    CHECK(layers.front().saturation > 1.0f);
+    CHECK(Count(layers, Kind::Backdrop) == 1);
+}
+
+TEST(TintIsDarkInDarkThemeAndLightInLightTheme) {
+    GlassLook look;
+    look.tint = 0.4f;
+    const auto dark = TaskbarGlassLayers(look, 1.0f);
+    look.lightTheme = true;
+    const auto light = TaskbarGlassLayers(look, 1.0f);
+    CHECK(dark.size() > 1 && light.size() > 1);
+    CHECK(dark[1].kind == Kind::Solid && dark[1].height == 0.0f);
+    CHECK(dark[1].color == (Rgba{102, 0, 0, 0}));
+    CHECK(light[1].color == (Rgba{102, 255, 255, 255}));
+}
+
+TEST(NoTintAndNoHighlightLeaveOnlyTheBackdrop) {
+    GlassLook look;
+    look.tint = 0.0f;
+    look.highlight = 0.0f;
+    const auto layers = TaskbarGlassLayers(look, 1.0f);
+    CHECK(layers.size() == 1u);
+    CHECK(layers[0].kind == Kind::Backdrop);
+}
+
+TEST(NoHighlightMeansNoLightLayers) {
+    GlassLook look;
+    look.highlight = 0.0f;
+    const auto layers = TaskbarGlassLayers(look, 1.0f);
+    CHECK(Count(layers, Kind::Gradient) == 0);
+    CHECK(Rim(layers).height == 0.0f);
+}
+
+TEST(RimIsOnePhysicalPixelAtAnyScale) {
+    for (float scale : {1.0f, 1.25f, 1.5f, 2.0f, 3.5f}) {
+        const GlassLayer rim = Rim(TaskbarGlassLayers(GlassLook{}, scale));
+        CHECK(rim.top == 0.0f);
+        CHECK(std::fabs(rim.height * scale - 1.0f) < 1e-5f);
+    }
+}
+
+TEST(BadScaleIsTreatedAsOne) {
+    for (float scale : {0.0f, -2.0f, 100.0f, std::numeric_limits<float>::quiet_NaN(),
+                        std::numeric_limits<float>::infinity()}) {
+        CHECK(Rim(TaskbarGlassLayers(GlassLook{}, scale)).height == 1.0f);
+    }
+}
+
+TEST(HighlightScalesTheLight) {
+    GlassLook weak;
+    weak.highlight = 0.2f;
+    GlassLook strong;
+    strong.highlight = 1.0f;
+    CHECK(Rim(TaskbarGlassLayers(weak, 1.0f)).color.a < Rim(TaskbarGlassLayers(strong, 1.0f)).color.a);
+    // Light layers are white and fade out downwards.
+    for (const auto& layer : TaskbarGlassLayers(strong, 1.0f)) {
+        if (layer.kind != Kind::Gradient) continue;
+        CHECK(layer.color.r == 255 && layer.color.g == 255 && layer.color.b == 255);
+        CHECK(layer.endColor.a == 0);
+        CHECK(layer.gradientEnd > 0.0f && layer.gradientEnd <= 1.0f);
+    }
+}
+
+TEST(OutOfRangeLooksStillGiveSaneLayers) {
+    GlassLook look;
+    look.blur = 1e9f;
+    look.tint = 1e9f;
+    look.highlight = 1e9f;
+    for (const auto& layer : TaskbarGlassLayers(look, 1.0f)) {
+        CHECK(layer.blur >= 0.0f && layer.blur <= 30.0f);
+        CHECK(layer.height >= 0.0f && layer.top >= 0.0f);
+    }
+}

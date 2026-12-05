@@ -22,9 +22,11 @@ TEST(SettingsAreRead) {
     const Settings s = SettingsFromIni(IniDocument::Parse(L"[General]\nEnabled=off\n"
                                                           L"[Surfaces]\nTaskbar=no\nStart=0\n"
                                                           L"Flyouts=FALSE\nWindows=0\n"
-                                                          L"[Glass]\nBlur=3.5\nRefraction=20\n"));
+                                                          L"[Glass]\nBlur=3.5\nTint=35\nHighlight=0\nRefraction=20\n"));
     CHECK(!s.enabled && !s.taskbar && !s.start && !s.flyouts && !s.windows);
     CHECK(s.blur == 3.5f);
+    CHECK(s.tint == 35.0f);
+    CHECK(s.highlight == 0.0f);
     CHECK(s.refraction == 20.0f);
 }
 
@@ -38,18 +40,24 @@ TEST(InvalidValuesKeepDefaults) {
 
 TEST(OutOfRangeValuesAreClamped) {
     const Settings s =
-        SettingsFromIni(IniDocument::Parse(L"[Glass]\nBlur=-4\nRefraction=1e9\n"));
+        SettingsFromIni(IniDocument::Parse(L"[Glass]\nBlur=-4\nTint=150\nHighlight=-1\nRefraction=1e9\n"));
     CHECK(s.blur == 0.0f);
     CHECK(s.refraction == 40.0f);
+    CHECK(s.tint == 100.0f);
+    CHECK(s.highlight == 0.0f);
 }
 
 TEST(NonFiniteValuesBecomeDefaults) {
     Settings s;
     s.blur = std::numeric_limits<float>::quiet_NaN();
     s.refraction = std::numeric_limits<float>::infinity();
+    s.tint = -std::numeric_limits<float>::infinity();
+    s.highlight = std::numeric_limits<float>::quiet_NaN();
     const Settings out = Sanitize(s);
     CHECK(out.blur == Settings{}.blur);
     CHECK(out.refraction == Settings{}.refraction);
+    CHECK(out.tint == Settings{}.tint);
+    CHECK(out.highlight == Settings{}.highlight);
     CHECK(SettingsFromIni(IniDocument::Parse(L"[Glass]\nBlur=nan\n")).blur == Settings{}.blur);
 }
 
@@ -72,7 +80,7 @@ TEST(ParseFloatRequiresWholeText) {
 // failure always reproduces.
 TEST(RandomFilesAlwaysGiveUsableSettings) {
     std::mt19937 rng(20261205);
-    const std::string alphabet = "[]=;#\r\n \t01.eE+-GlassBlurRefractionSurfacesTaskbar\xC3\xA9\xFF";
+    const std::string alphabet = "[]=;#\r\n \t01.eE+-GlassBlurTintHighlightRefractionSurfacesTaskbar\xC3\xA9\xFF";
     for (int round = 0; round < 2000; ++round) {
         std::vector<uint8_t> bytes(rng() % 512);
         const bool structured = round % 2 == 0; // half random bytes, half INI-like noise
@@ -84,5 +92,7 @@ TEST(RandomFilesAlwaysGiveUsableSettings) {
         const Settings s = SettingsFromIni(IniDocument::Parse(DecodeTextFile(bytes)));
         CHECK(std::isfinite(s.blur) && s.blur >= 0.0f && s.blur <= 30.0f);
         CHECK(std::isfinite(s.refraction) && s.refraction >= 0.0f && s.refraction <= 40.0f);
+        CHECK(std::isfinite(s.tint) && s.tint >= 0.0f && s.tint <= 100.0f);
+        CHECK(std::isfinite(s.highlight) && s.highlight >= 0.0f && s.highlight <= 100.0f);
     }
 }
