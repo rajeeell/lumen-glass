@@ -70,9 +70,23 @@ COLORREF TaskbarPixel(HWND tray) {
     return c;
 }
 
-// Waits for the module's change to reach the screen (it is applied on
-// Explorer's UI thread, then composed by DWM).
-void Settle() { Sleep(150); }
+// Waits until the module reports `expected` see-through backgrounds (the
+// change is made on Explorer's UI thread after Apply returns), then gives
+// DWM a moment to put it on screen. Returns false on timeout.
+bool Settle(ExplorerLink& link, int expected) {
+    for (int i = 0; i < 100; ++i) {
+        if (link.AppliedTaskbars() == expected) {
+            Sleep(150);
+            return true;
+        }
+        Sleep(20);
+    }
+    return false;
+}
+
+// GetPixel fails while the PC is locked or the display is off: then the
+// test cannot see the taskbar and must not pass.
+bool Readable(COLORREF c) { return c != CLR_INVALID; }
 
 } // namespace
 
@@ -113,14 +127,18 @@ int wmain(int argc, wchar_t** argv) {
 
     std::printf("[2] see-through and back\n");
     Check(link.Apply(true) == ExplorerLink::Result::Ok, "turning the taskbar see-through failed");
-    Settle();
+    Check(Settle(link, tracked), "the module did not report every taskbar see-through");
     const COLORREF on = TaskbarPixel(tray);
     link.Restore();
-    Settle();
+    Check(Settle(link, 0), "the module did not report every taskbar restored");
     const COLORREF off = TaskbarPixel(tray);
-    std::printf("  pixel before %06lX, see-through %06lX, restored %06lX\n", before, on, off);
-    Check(off == before, "the taskbar did not come back exactly as it was");
-    if (on == before) std::printf("  note: no visible change at the sampled pixel (wallpaper may match)\n");
+    if (!Readable(before) || !Readable(on) || !Readable(off)) {
+        Check(false, "cannot read the screen (is the PC locked or the display off?)");
+    } else {
+        std::printf("  pixel before %06lX, see-through %06lX, restored %06lX\n", before, on, off);
+        Check(off == before, "the taskbar did not come back exactly as it was");
+        if (on == before) std::printf("  note: no visible change at the sampled pixel (wallpaper may match)\n");
+    }
 
     std::printf("[3] %d cycles\n", cycles);
     // Warm up, then measure: caches inside Explorer settle first.
@@ -128,15 +146,19 @@ int wmain(int argc, wchar_t** argv) {
         link.Apply(true);
         link.Restore();
     }
-    Settle();
+    Check(Settle(link, 0), "the module did not settle after the warm-up");
     const Sample start = Measure(explorer.Get());
     for (int i = 0; i < cycles; ++i) {
         if (link.Apply(true) != ExplorerLink::Result::Ok) {
             Check(false, "the module stopped answering");
             break;
         }
+        if (i % 100 == 0 && !Settle(link, tracked)) {
+            // Every 100 cycles, wait until the change really happened.
+            Check(false, "a see-through request was not carried out");
+            break;
+        }
         link.Restore();
-        if (i % 100 == 0) Sleep(20); // let Explorer's UI thread drain its queue
     }
     Sleep(1000);
     const Sample end = Measure(explorer.Get());
@@ -153,8 +175,9 @@ int wmain(int argc, wchar_t** argv) {
 
     std::printf("[4] restore\n");
     link.Restore();
-    Settle();
-    Check(TaskbarPixel(tray) == before, "the taskbar was not restored at the end");
+    Check(Settle(link, 0), "the module did not report every taskbar restored");
+    const COLORREF last = TaskbarPixel(tray);
+    Check(!Readable(last) || last == before, "the taskbar was not restored at the end");
 
     std::printf("\n%s (%d failure%s)\n", g_failures == 0 ? "PASSED" : "FAILED", g_failures,
                 g_failures == 1 ? "" : "s");
