@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.preset }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [release, debug]
+    steps:
+      - uses: actions/checkout@v5
+
+      # Every run starts from an empty build folder: no stale objects.
+      - name: Configure
+        run: cmake --preset default
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} --parallel
+
+      - name: Unit tests
+        run: ctest --preset ${{ matrix.preset }} -L unit
+
+      - name: Soak test
+        run: ctest --preset ${{ matrix.preset }} -L soak --verbose
+
+      - name: Upload lumen-glass.exe
+        if: matrix.preset == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumen-glass-${{ github.sha }}
+          path: build/Release/lumen-glass.exe
+          if-no-files-found: error
+
+  asan:
+    name: AddressSanitizer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure
+        run: cmake --preset asan
+
+      - name: Build
+        run: cmake --build --preset asan --parallel
+
+      - name: Unit and soak tests
+        run: ctest --preset asan --verbose
+
+      - name: Upload sanitizer reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: asan-logs
+          path: build-asan/asan-logs/
+          if-no-files-found: ignore
