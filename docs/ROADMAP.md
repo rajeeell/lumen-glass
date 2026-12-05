@@ -19,7 +19,8 @@ feedback; open an issue to discuss anything here.
 - [x] Safety: crash guard that turns the taskbar glass off if Explorer keeps
       crashing; the glass survives graphics resets
 - [ ] Safety for the DWM renderer: Windows build check, automatic unhook on
-      failure, recovery when DWM restarts
+      failure, recovery when DWM restarts (build check, crash guard and
+      reloading after a DWM restart are built; see [DWM.md](DWM.md#stage-1-as-built))
 - [x] Release packaging: zip on GitHub Releases, built from a tag by CI
 - [ ] Code signing
 

@@ -1,10 +1,11 @@
-# The DWM renderer (design)
+# The DWM renderer
 
 This is the plan for edge refraction: the part of Liquid Glass that bends
-what is behind the glass near its edges, like a lens. Only the lens recipe is
-built so far. This page records what was found, what the renderer will do, and how it will
-stay safe, so the work can be reviewed before any code runs inside the
-Windows compositor.
+what is behind the glass near its edges, like a lens. This page records what
+was found, what the renderer will do, and how it stays safe. Built so far:
+the lens recipe, and stage 1 (the host that loads a module into DWM, and a
+module that checks DWM's build and changes nothing); see
+[Stage 1 as built](#stage-1-as-built). The app does not use either yet.
 
 ## What refraction needs
 
@@ -162,19 +163,75 @@ two). Repeated crashes are worse. So:
 
 ## Stages
 
-1. **Host and an empty module.** Elevation and the scheduled task, symbol
-   download and resolution, loading a module that hooks nothing, and the
-   crash guard. Test: DWM's memory and stability with the module loaded,
-   restarts (Win+Ctrl+Shift+B), sleep and resume.
-2. **Find the glass.** Hook the backdrop rendering, detect the tag, and log
-   the shapes found, without changing any pixel.
+1. **Host and an empty module** (done). The host, the build check, loading a
+   module that hooks nothing, and the crash guard. Tested on DWM's memory and
+   handles with the module loaded, and DWM restarts and crashes.
+2. **Find the glass.** Symbol download and resolution, hooking the backdrop
+   rendering, detecting the tag, and logging the shapes found, without
+   changing any pixel.
 3. **Refraction.** The pass: lens, dispersion and specular, with a
-   `Refraction` setting for strength. Pixel tests on the taskbar, Start and
-   flyouts, and the stress test.
+   `Refraction` setting for strength. The controller starts the host: the
+   UAC prompt and the scheduled task. Pixel tests on the taskbar, Start and
+   flyouts, the stress test, and sleep and resume.
 4. **App windows.** Glass title bars and frames through the window backdrops
    in udwm.
 
 Each stage is its own pull request with its own live tests.
+
+## Stage 1 as built
+
+| File | What |
+| --- | --- |
+| `src/dwm/module.cpp` | `lumen-dwm.dll`. `DllMain` does nothing. Its one export, `LumenDwmStart`, takes the handshake and checks that the `udwm.dll` and `dwmcore.dll` loaded in DWM are the builds the host read. It hooks nothing yet. |
+| `src/dwm/handshake.h` | The handshake, shared by both sides, and the start results. |
+| `src/dwm/injector.*` | Finding DWM, loading the module into it and starting it, and securing the data folder. |
+| `src/dwm/host.cpp` | `lumen-dwm-host.exe`, which runs elevated. |
+| `src/core/pe_identity.*` | Reads a DLL's build identity (its PDB's GUID and age) from the file on disk or from the copy loaded in memory. |
+
+The host:
+
+```
+lumen-dwm-host           load the module and keep it loaded
+lumen-dwm-host --once    load it, then exit
+lumen-dwm-host --stop    ask a running host to stop (needs no elevation)
+```
+
+1. Makes `%ProgramData%\LumenGlass`, or takes it over: owner Administrators;
+   SYSTEM and Administrators may change it; everyone may read it; nothing
+   inherited. ProgramData itself lets any user add files, and code loaded
+   into DWM must not be replaceable by them.
+2. Copies `lumen-dwm.dll` from its own folder into it as
+   `lumen-dwm-<hash>.dll`. The name follows the content, so a new build
+   never clashes with a copy DWM still has loaded. The copy is made fresh,
+   never reusing a file already there, and older copies are removed once
+   nothing has them loaded.
+3. Reads the build identities of `udwm.dll` and `dwmcore.dll` in System32.
+4. Waits for this session's `dwm.exe` with both DLLs loaded, loads the module
+   (`LoadLibraryW` on a thread of DWM's) unless it is there already, and runs
+   `LumenDwmStart` with the handshake. If the DLLs in memory differ from those
+   on disk (Windows updated them and has not restarted yet), the module stays
+   inert and the host exits with code 4.
+5. Waits for DWM to end, then records the exit in the crash guard
+   (`dwm-safety.ini`, section `[DWM]`, the same rules as Explorer's: two
+   crashes within 15 minutes turn it off until Windows or Lumen Glass is
+   updated or the file is deleted). After 2 seconds it loads the module into
+   the new DWM.
+
+It logs to `dwm-host.log` in the same folder, at most 256 KB plus one older
+file.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Stopped, or `--once` succeeded |
+| 1 | Error (see the log); also `--stop` when no host runs |
+| 2 | Bad arguments |
+| 3 | The crash guard has turned the renderer off |
+| 4 | DWM's DLLs are not the builds on disk: nothing done |
+| 5 | Not elevated |
+| 6 | Another host is running |
+
+The module is about 130 KB, because it carries its own C runtime as the rest
+of Lumen Glass does. The live test is in [TESTING.md](TESTING.md#live-test-of-the-dwm-host).
 
 ## Open questions
 

@@ -26,6 +26,7 @@
 #include "core/options.h"
 #include "resource.h"
 #include "version.h"
+#include "win/system_info.h"
 #include "win/unique_handle.h"
 
 #if defined(_DEBUG) && !defined(__SANITIZE_ADDRESS__)
@@ -93,34 +94,6 @@ void Report(const std::wstring& text, bool isError) {
         FreeConsole();
     }
     MessageBoxW(nullptr, text.c_str(), kProductName, MB_OK | (isError ? MB_ICONERROR : MB_ICONINFORMATION));
-}
-
-// The Windows build, such as "26300.7019", or empty if it cannot be read.
-std::wstring WindowsBuild() {
-    constexpr wchar_t kKey[] = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
-    wchar_t build[32]{};
-    DWORD size = sizeof(build);
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, kKey, L"CurrentBuild", RRF_RT_REG_SZ, nullptr, build, &size) !=
-        ERROR_SUCCESS) {
-        return {};
-    }
-    DWORD revision = 0;
-    size = sizeof(revision);
-    std::wstring text = build;
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, kKey, L"UBR", RRF_RT_REG_DWORD, nullptr, &revision, &size) ==
-        ERROR_SUCCESS) {
-        text += L"." + std::to_wstring(revision);
-    }
-    return text;
-}
-
-// Seconds since 1970, from the system clock.
-long long NowSeconds() {
-    FILETIME now{};
-    GetSystemTimeAsFileTime(&now);
-    const unsigned long long ticks =
-        (static_cast<unsigned long long>(now.dwHighDateTime) << 32) | now.dwLowDateTime;
-    return static_cast<long long>(ticks / 10000000ULL) - 11644473600LL;
 }
 
 // Whether the taskbar and Start use the light theme (Settings >

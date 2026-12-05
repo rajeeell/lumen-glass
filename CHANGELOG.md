@@ -15,6 +15,12 @@ Until 1.0.0, minor versions may contain breaking changes.
   lens recipe as tested code (`src/core/refraction.*`) with a preview tool,
   `lumen_refraction_preview`, that draws it over a picture. Nothing in the
   app uses it yet.
+- **DWM host (stage 1 of refraction):** `lumen-dwm-host.exe` loads
+  `lumen-dwm.dll` into `dwm.exe` from a folder only administrators can
+  change, checks that DWM's DLLs are the builds it prepared for, and loads it
+  again after DWM restarts, with a crash guard like Explorer's. The module
+  changes nothing yet, and the app does not start the host yet. See
+  [docs/DWM.md](docs/DWM.md#stage-1-as-built).
 - **Flyout glass:** quick settings (Win+A), the notification center and
   calendar (Win+N) and pop-up notifications get the same glass as Start,
   under their content, with Windows' outline kept. Turned on by the

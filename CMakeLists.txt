@@ -53,6 +53,7 @@ set(lumen_core_sources
   src/core/geometry.cpp
   src/core/glass_look.cpp
   src/core/options.cpp
+  src/core/pe_identity.cpp
   src/core/refraction.cpp
   src/core/settings.cpp
   src/core/startup.cpp
@@ -92,7 +93,20 @@ target_link_libraries(lumen-explorer PRIVATE lumen_core_plain windowsapp dxguid)
 # The controller loads it from its own folder.
 add_dependencies(lumen-glass lumen-explorer)
 
-set(lumen_executables lumen-glass)
+# The DWM renderer (docs/DWM.md): a module loaded into dwm.exe, and the
+# elevated host that loads it. Not part of the app or its package yet.
+add_library(lumen-dwm SHARED
+  src/dwm/module.cpp
+  src/dwm/lumen-dwm.def)
+target_link_libraries(lumen-dwm PRIVATE lumen_core_plain)
+add_executable(lumen-dwm-host WIN32
+  src/dwm/host.cpp
+  src/dwm/injector.cpp)
+target_include_directories(lumen-dwm-host PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_link_libraries(lumen-dwm-host PRIVATE lumen_core shell32 ole32)
+add_dependencies(lumen-dwm-host lumen-dwm)
+
+set(lumen_executables lumen-glass lumen-dwm-host)
 
 if(LUMEN_BUILD_TESTS)
   enable_testing()
@@ -103,6 +117,7 @@ if(LUMEN_BUILD_TESTS)
     tests/unit/geometry_tests.cpp
     tests/unit/glass_look_tests.cpp
     tests/unit/options_tests.cpp
+    tests/unit/pe_identity_tests.cpp
     tests/unit/refraction_tests.cpp
     tests/unit/settings_tests.cpp
     tests/unit/startup_tests.cpp
@@ -141,12 +156,18 @@ if(LUMEN_BUILD_TESTS)
   target_link_libraries(lumen_explorer_live PRIVATE lumen_core wtsapi32)
   add_dependencies(lumen_explorer_live lumen-explorer)
 
+  # Live test of the DWM host and module. It restarts DWM: run it by hand,
+  # elevated (see docs/TESTING.md).
+  add_executable(lumen_dwm_live tests/live/dwm_live.cpp src/dwm/injector.cpp)
+  target_link_libraries(lumen_dwm_live PRIVATE lumen_core shell32 ole32)
+  add_dependencies(lumen_dwm_live lumen-dwm-host)
+
   # Draws the refraction recipe over a picture, to judge and tune the lens
   # (see docs/DWM.md). A development tool, not shipped.
   add_executable(lumen_refraction_preview tools/refraction_preview.cpp)
   target_link_libraries(lumen_refraction_preview PRIVATE lumen_core windowscodecs ole32)
 
-  list(APPEND lumen_executables lumen_unit_tests lumen_soak lumen_explorer_live lumen_refraction_preview)
+  list(APPEND lumen_executables lumen_unit_tests lumen_soak lumen_explorer_live lumen_dwm_live lumen_refraction_preview)
 endif()
 
 if(LUMEN_ASAN)
