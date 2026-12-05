@@ -73,8 +73,10 @@ function Get-TrayPid {
 }
 
 # Colour of a taskbar pixel as hex, or $null if the screen cannot be read
-# (the PC is locked or the display is off).
+# (the PC is locked or the display is off). While the PC is locked the lock
+# screen covers the taskbar, and LogonUI runs.
 function Get-TaskbarPixel {
+    if (Get-Process LogonUI -ErrorAction SilentlyContinue) { return $null }
     $r = New-Object LumenLive+RECT
     if (-not [LumenLive]::GetWindowRect((Get-Tray), [ref]$r)) { return $null }
     $dc = [LumenLive]::GetDC([IntPtr]::Zero)

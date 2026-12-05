@@ -81,6 +81,11 @@ check for leaks.
 `build-asan\asan-logs\asan.<process id>`. CI uploads that folder when the job
 fails.
 
+`lumen-explorer.dll` is built without the sanitizer, even in the `asan`
+build: it runs inside `explorer.exe`, which is not built with AddressSanitizer
+and cannot load its runtime. The Explorer module's memory is checked by the
+live stress test instead.
+
 ## Live tests of the Explorer module
 
 `tests/live` checks the Explorer module against the real taskbar, so these
@@ -102,17 +107,27 @@ It loads `lumen-explorer.dll` into Explorer if needed, then:
 
 1. checks the module answers and tracks one taskbar background per monitor,
    and not the thumbnail popup's;
-2. turns the taskbar see-through and back. It checks the module reports
-   every taskbar changed, and that a taskbar pixel returns to exactly its
-   old colour. **It fails if it cannot read the screen** (the PC is locked
-   or the display is off), because then it cannot see the taskbar;
-3. repeats that many times, confirming every 100th change really happened,
-   and **fails if Explorer's private memory grows by more than 1 MB, or its
-   handles, GDI or USER objects grow**;
+2. turns the glass on and off. It checks the module reports every taskbar
+   changed, and that a taskbar pixel returns to exactly its old colour.
+   **It fails if it cannot read the screen** (the PC is locked, which it
+   asks Windows, or the display is off), because then it cannot see the
+   taskbar;
+3. repeats that many times: each cycle turns the glass on with one look,
+   switches to another look and turns it off. It confirms every 100th change
+   really happened, and **fails if Explorer's private memory grows by more
+   than 1 MB, or its handles, GDI or USER objects grow**;
 4. leaves the taskbar as Windows draws it.
 
-Result on the machine this was written on (1,000 cycles): Explorer's private
-memory, handles, GDI and USER objects did not grow.
+**Don't touch the PC while it runs.** Explorer does a lot of its own work
+while you use the PC (opening windows and menus, adding taskbar buttons):
+in one 5-minute measurement of normal use its private memory grew by 100 MB
+with no test running. If the keyboard or mouse is used during step 3, the
+test does not judge the counts and ends with **INCONCLUSIVE** (exit code 3)
+instead of passing. Run it again without touching the PC.
+
+Results on the machine this was written on (10,000 cycles, 20,000 look
+changes, PC untouched): Explorer's private memory grew by 4 KB; handles, GDI
+and USER objects did not grow.
 
 ### Explorer restart test
 
@@ -126,22 +141,24 @@ windows.** Quit any running copy of Lumen Glass first. It:
 1. restarts Explorer with Lumen Glass not running and checks the new
    Explorer has no module;
 2. starts `lumen-glass.exe` with its own settings folder and **fails if the
-   taskbar is not see-through within 20 seconds, or loading the module costs
+   taskbar has no glass within 20 seconds, or loading the module costs
    Explorer more than 16 MB**;
 3. restarts Explorer three times (`-Restarts N` to change) while Lumen Glass
    runs, and **fails unless the module is loaded into each new Explorer and
-   the taskbar is see-through again**, or if Lumen Glass grows;
+   the taskbar has glass again**, or if Lumen Glass grows;
 4. quits Lumen Glass and requires exit code 0 and a restored taskbar.
 
 Point `-Dir` at a Debug build to add the heap checks at exit, or at the
-`asan` build to look for memory errors (copy the AddressSanitizer DLL next to
-the exe, as the build does). The test checks the taskbar through the module,
-so it also works while the PC is locked.
+`asan` build to look for memory errors in the controller (copy the
+AddressSanitizer DLL next to the exe, as the build does). The test checks the
+taskbar through the module, so it also works while the PC is locked; it only
+compares taskbar pixels when the PC is unlocked.
 
 Results on the machine this was written on: loading the module cost Explorer
-under 1 MB and 10 handles; after each restart the taskbar was see-through
-again within about 2 seconds; Debug and AddressSanitizer builds exited
-cleanly.
+under 1 MB and 10 handles; after each restart the glass was back within 2
+to 9 seconds (the module loads once the new Explorer has started its XAML,
+which varies); Debug and AddressSanitizer builds exited cleanly, with no
+sanitizer reports.
 
 ## Testing the tests
 
@@ -157,6 +174,14 @@ planting bugs and confirming each one fails the run:
 | An 8-byte heap buffer overflowed by one byte | AddressSanitizer, with file and line in the report |
 | A unit test that leaks 16 bytes | the unit harness's leak check |
 | The same heap overflow, in a Debug build | soak: the controller ends with exit code 5 within half a second |
+
+Real bugs the live tests caught:
+
+| Bug | Caught by |
+| --- | --- |
+| The glass attached afresh on every change (Explorer kept about 0.9 KB each time) | live stress test: Explorer's memory grew 2.7 MB over 3,000 cycles |
+| An AddressSanitizer build of the module, which Explorer cannot load | restart test: the taskbar never got glass |
+| The lock screen's picture read as the taskbar, so a pixel check passed | the locked-session check now added to both live tests |
 
 When you change the harness, repeat the relevant check.
 

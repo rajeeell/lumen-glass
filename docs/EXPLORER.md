@@ -1,6 +1,6 @@
 # The Explorer module
 
-`lumen-explorer.dll` makes the Windows 11 taskbar's background see-through.
+`lumen-explorer.dll` gives the Windows 11 taskbar its glass.
 It runs inside `explorer.exe`. This page explains how it gets there, what it
 changes, and how it stays safe.
 
@@ -29,14 +29,20 @@ The taskbar's XAML tree on Windows 11 (build 26300) looks like this, trimmed:
 Taskbar.TaskbarFrame              TaskbarFrame
 └─ Grid                           RootGrid
    └─ Taskbar.TaskbarBackground   BackgroundControl
-      └─ Grid
+      └─ Grid                                        ← glass placed here
          ├─ Rectangle             BackgroundFill     ← hidden by Lumen Glass
          └─ Rectangle             BackgroundStroke   (the thin top line)
 ```
 
-The module hides `BackgroundFill`, the tinted layer Windows paints over its
-blur, by setting its `Opacity` to 0. Behind it, the taskbar's own blur
-of the desktop shows through.
+The module gives the `Grid` that holds `BackgroundFill` a child visual: the
+glass. XAML draws an element's child visual on top of the element's own
+children and below the elements that come after it, so the glass covers
+Windows' background layers and sits under the taskbar's icons. The glass is
+translucent, so the module also hides `BackgroundFill`, Windows' own tinted
+layer, by setting its `Opacity` to 0.
+
+**Glass or nothing:** if the glass cannot be placed (for example, something
+else already put a visual there), the background is left exactly as it is.
 
 There is a second `BackgroundFill` in Explorer, behind the thumbnail popup
 that appears when you hover over an app. It sits under `Taskbar.FlyoutFrame`,
@@ -45,13 +51,54 @@ readable. The matching rules are in
 [`src/core/taskbar_targets.cpp`](../src/core/taskbar_targets.cpp) and are
 unit tested.
 
+### The glass
+
+The glass is a stack of Windows.UI.Composition sprites, drawn by DWM on the
+GPU. The recipe (which layers, their colours and sizes) is plain code in
+[`src/core/glass_look.cpp`](../src/core/glass_look.cpp) and unit tested.
+Bottom to top:
+
+| Layer | What it is |
+| --- | --- |
+| Backdrop | What is behind the taskbar, blurred (`Blur`) and with its colours made a little richer (saturation 1.5): a composition backdrop brush through a Gaussian blur and a colour matrix effect |
+| Tint | Black in dark mode, white in light mode, at `Tint` percent, so icons stay readable on any wallpaper |
+| Sheen | A soft white gradient over the top 60% |
+| Glow | A thin white gradient under the top edge |
+| Rim | A one-pixel bright line along the top edge, exactly one physical pixel at any display scale |
+
+`Highlight` scales the sheen, glow and rim together. The look (blur, tint,
+highlight and light or dark mode) reaches the module in a `WM_COPYDATA`
+message (`LookData` in [`protocol.h`](../src/explorer/protocol.h)).
+
+Every object is made once and kept. Attaching a child visual costs Explorer
+memory each time, and so do new sprites and brushes, so:
+
+- the glass's container is attached once per taskbar and stays;
+- turning the glass off hides the container (a hidden visual is not drawn);
+- a new look changes the colours and sizes of the existing sprites. Only a
+  new blur needs a new backdrop brush, and the compiled effect behind it is
+  cached.
+
+While nothing changes, nothing is redrawn: the glass costs no CPU, and DWM
+only redraws it when what is behind the taskbar changes.
+
+### Why there is no refraction yet
+
+Liquid Glass bends what is behind its edges, like a lens. That needs the
+backdrop to be sampled at shifted positions. Composition inside Explorer
+cannot do that: a backdrop brush refuses transforms ("backdrop brushes cannot
+be transformed"), and a scaled or captured copy of the backdrop draws
+nothing. Refraction will need a renderer inside DWM itself, which is planned
+(see the [roadmap](ROADMAP.md)). Until then `Refraction` is read but not used.
+
 ### Restoring
 
 Before changing `Opacity`, the module reads the element's own (local)
 value. To restore, it puts that value back, or clears it if there was none.
 Clearing returns control to Windows' styles and themes, so the taskbar comes
 back exactly as Windows would draw it now, including any theme change made
-in the meantime.
+in the meantime. The glass is hidden at the same time; its container stays in place, hidden,
+ready for next time.
 
 The taskbar is restored when:
 
@@ -66,8 +113,10 @@ The taskbar is restored when:
 A new Explorer starts without the module. Windows tells every program that
 the taskbar was created again, and the controller then loads the module into
 the new Explorer. If the taskbar is not ready yet, it retries every 2 seconds,
-up to 15 times. In testing, the taskbar was see-through again about 2
-seconds after each restart.
+up to 15 times. In testing, the glass was back 2 to 9 seconds after each
+restart: the module can only load once the new Explorer has started its
+XAML, and that time varies from PC to PC. Until then Windows draws its own
+taskbar.
 
 ## Safety rules
 
@@ -108,6 +157,6 @@ type and name. Please attach this file to bug reports about the taskbar.
 - `tests/live/explorer_live.cpp` stress-tests the module against the real
   taskbar, and `tests/live/explorer_restart.ps1` checks recovery after
   Explorer restarts. See [TESTING.md](TESTING.md#live-tests-of-the-explorer-module).
-- The module reports how many taskbars it has made see-through
+- The module reports how many taskbars show glass with the latest look
   (`kAppliedMessage`), so tests can check a change really happened without
   reading the screen.

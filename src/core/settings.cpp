@@ -40,6 +40,8 @@ float ParseFloat(std::wstring_view text, float fallback) {
 Settings Sanitize(Settings s) {
     const Settings defaults;
     s.blur = ClampOr(s.blur, 0.0f, 30.0f, defaults.blur);
+    s.tint = ClampOr(s.tint, 0.0f, 100.0f, defaults.tint);
+    s.highlight = ClampOr(s.highlight, 0.0f, 100.0f, defaults.highlight);
     s.refraction = ClampOr(s.refraction, 0.0f, 40.0f, defaults.refraction);
     return s;
 }
@@ -58,6 +60,8 @@ Settings SettingsFromIni(const IniDocument& ini) {
     readBool(L"Surfaces", L"Flyouts", s.flyouts);
     readBool(L"Surfaces", L"Windows", s.windows);
     readFloat(L"Glass", L"Blur", s.blur);
+    readFloat(L"Glass", L"Tint", s.tint);
+    readFloat(L"Glass", L"Highlight", s.highlight);
     readFloat(L"Glass", L"Refraction", s.refraction);
     return Sanitize(s);
 }
@@ -83,7 +87,11 @@ std::wstring DefaultSettingsText() {
            L"[Glass]\r\n"
            L"; Frosting of what is behind the glass (0 to 30).\r\n"
            L"Blur=8\r\n"
-           L"; How strongly the glass edge bends what is behind it (0 to 40).\r\n"
+           L"; Darkens the glass (lightens it in the light theme) so icons stay readable (0 to 100).\r\n"
+           L"Tint=20\r\n"
+           L"; Brightness of the light on the glass edge (0 to 100).\r\n"
+           L"Highlight=60\r\n"
+           L"; How strongly the glass edge bends what is behind it (0 to 40). Not used yet.\r\n"
            L"Refraction=14\r\n";
 }
 

@@ -11,6 +11,7 @@
 #include <shellapi.h>
 #include <windowsx.h>
 
+#include <cwchar>
 #include <memory>
 #include <string>
 #include <utility>
@@ -82,6 +83,18 @@ void Report(const std::wstring& text, bool isError) {
         FreeConsole();
     }
     MessageBoxW(nullptr, text.c_str(), kProductName, MB_OK | (isError ? MB_ICONERROR : MB_ICONINFORMATION));
+}
+
+// Whether the taskbar uses the light theme (Settings > Personalization >
+// Colors > "Choose your default Windows mode"). Dark if it cannot be read.
+bool TaskbarUsesLightTheme() {
+    DWORD value = 0;
+    DWORD size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                     L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS) {
+        return false;
+    }
+    return value != 0;
 }
 
 class Controller {
@@ -156,9 +169,22 @@ class Controller {
         }
         if (message == exerciseMessage_ && exerciseMessage_ != 0) {
             ReloadSettings();
+            lightTheme_ = TaskbarUsesLightTheme();
             if (HMENU menu = BuildMenu()) DestroyMenu(menu);
             tray_.ReloadImage();
             return static_cast<LRESULT>(++exerciseCount_);
+        }
+
+        if (message == WM_SETTINGCHANGE && lParam &&
+            std::wcscmp(reinterpret_cast<const wchar_t*>(lParam), L"ImmersiveColorSet") == 0) {
+            // Light or dark mode may have changed; the glass tint follows it.
+            const bool light = TaskbarUsesLightTheme();
+            if (light != lightTheme_) {
+                lightTheme_ = light;
+                taskbarRetries_ = 0;
+                ApplyTaskbar();
+            }
+            return 0;
         }
 
         switch (message) {
@@ -209,7 +235,8 @@ class Controller {
     void ApplyTaskbar() {
         if (!explorer_ || !hwnd_) return;
         if (settings_.enabled && settings_.taskbar) {
-            taskbarResult_ = explorer_->Apply(true);
+            const GlassLook look = LookFromSettings(settings_, lightTheme_);
+            taskbarResult_ = explorer_->Apply(true, &look);
         } else {
             explorer_->Restore();
             taskbarResult_ = ExplorerLink::Result::Ok;
@@ -322,6 +349,7 @@ class Controller {
     std::unique_ptr<ExplorerLink> explorer_; // null with --no-explorer
     ExplorerLink::Result taskbarResult_ = ExplorerLink::Result::Ok;
     int taskbarRetries_ = 0;
+    bool lightTheme_ = TaskbarUsesLightTheme();
 };
 
 int Run(HINSTANCE instance) {

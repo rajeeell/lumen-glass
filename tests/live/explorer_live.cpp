@@ -17,6 +17,7 @@
 
 #include <windows.h>
 #include <psapi.h>
+#include <wtsapi32.h>
 
 #include <cstdio>
 #include <cwchar>
@@ -84,9 +85,32 @@ bool Settle(ExplorerLink& link, int expected) {
     return false;
 }
 
-// GetPixel fails while the PC is locked or the display is off: then the
-// test cannot see the taskbar and must not pass.
-bool Readable(COLORREF c) { return c != CLR_INVALID; }
+// Whether the session is locked. Then the lock screen covers the taskbar,
+// and GetPixel may read the lock screen's picture instead.
+bool SessionLocked() {
+    WTSINFOEXW* info = nullptr;
+    DWORD bytes = 0;
+    if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx,
+                                     reinterpret_cast<LPWSTR*>(&info), &bytes)) {
+        return false;
+    }
+    const bool locked = info->Level == 1 && info->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK;
+    WTSFreeMemory(info);
+    return locked;
+}
+
+// GetPixel fails while the display is off, and shows the lock screen while
+// the PC is locked: then the test cannot see the taskbar and must not pass.
+bool Readable(COLORREF c) { return c != CLR_INVALID && !SessionLocked(); }
+
+// Time of the last keyboard or mouse input. Explorer does a lot of its own
+// work while someone uses the PC (opening windows, menus, taskbar buttons),
+// which swamps what the module costs.
+DWORD LastInput() {
+    LASTINPUTINFO info{};
+    info.cbSize = sizeof(info);
+    return GetLastInputInfo(&info) ? info.dwTime : 0;
+}
 
 } // namespace
 
@@ -141,36 +165,56 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     std::printf("[3] %d cycles\n", cycles);
+    // Each cycle turns the glass on with one look, switches to another while
+    // it is on (which rebuilds the glass), and turns it off.
+    GlassLook looks[2];
+    looks[1].blur = 20.0f;
+    looks[1].tint = 0.5f;
+    looks[1].highlight = 1.0f;
+    auto cycle = [&](int i) {
+        if (link.Apply(true, &looks[i % 2]) != ExplorerLink::Result::Ok) return false;
+        return link.Apply(true, &looks[(i + 1) % 2]) == ExplorerLink::Result::Ok;
+    };
     // Warm up, then measure: caches inside Explorer settle first.
     for (int i = 0; i < 50; ++i) {
-        link.Apply(true);
+        cycle(i);
         link.Restore();
     }
     Check(Settle(link, 0), "the module did not settle after the warm-up");
+    const DWORD inputBefore = LastInput();
     const Sample start = Measure(explorer.Get());
     for (int i = 0; i < cycles; ++i) {
-        if (link.Apply(true) != ExplorerLink::Result::Ok) {
+        if (!cycle(i)) {
             Check(false, "the module stopped answering");
             break;
         }
         if (i % 100 == 0 && !Settle(link, tracked)) {
             // Every 100 cycles, wait until the change really happened.
-            Check(false, "a see-through request was not carried out");
+            Check(false, "a glass request was not carried out");
             break;
         }
         link.Restore();
     }
     Sleep(1000);
     const Sample end = Measure(explorer.Get());
+    const bool touched = LastInput() != inputBefore;
     Print("start", start);
     Print("end", end);
     const double growthKb = (static_cast<double>(end.privateBytes) - static_cast<double>(start.privateBytes)) / 1024.0;
     std::printf("  Explorer private growth %.1f KB over %d cycles\n", growthKb, cycles);
-    // Explorer is a busy process with its own caches, so allow some noise.
-    Check(growthKb <= 1024.0, "Explorer's private memory grew by more than 1 MB");
-    Check(end.handles <= start.handles + 10, "Explorer's handle count grew");
-    Check(end.gdi <= start.gdi + 5, "Explorer's GDI object count grew");
-    Check(end.user <= start.user + 5, "Explorer's USER object count grew");
+    bool inconclusive = false;
+    if (touched) {
+        // Not a pass: nothing was shown about the module's memory.
+        inconclusive = true;
+        std::printf("  the keyboard or mouse was used during the cycles, so these counts include Explorer's\n"
+                    "  own work; growth not checked. Run again without touching the PC.\n");
+    } else {
+        // Explorer is a busy process with its own caches, so allow some noise.
+        Check(growthKb <= 1024.0, "Explorer's private memory grew by more than 1 MB");
+        Check(end.handles <= start.handles + 10, "Explorer's handle count grew");
+        Check(end.gdi <= start.gdi + 5, "Explorer's GDI object count grew");
+        Check(end.user <= start.user + 5, "Explorer's USER object count grew");
+    }
     Check(link.TrackedTaskbars() == tracked, "the number of tracked taskbars changed");
 
     std::printf("[4] restore\n");
@@ -179,6 +223,10 @@ int wmain(int argc, wchar_t** argv) {
     const COLORREF last = TaskbarPixel(tray);
     Check(!Readable(last) || last == before, "the taskbar was not restored at the end");
 
+    if (g_failures == 0 && inconclusive) {
+        std::printf("\nINCONCLUSIVE (no failures, but memory and objects were not checked)\n");
+        return 3;
+    }
     std::printf("\n%s (%d failure%s)\n", g_failures == 0 ? "PASSED" : "FAILED", g_failures,
                 g_failures == 1 ? "" : "s");
     return g_failures == 0 ? 0 : 1;

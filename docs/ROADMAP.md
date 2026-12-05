@@ -10,9 +10,10 @@ feedback; open an issue to discuss anything here.
       counts stay flat over long runs
 - [x] Controller app: tray icon and settings
 - [ ] Start with Windows (opt-in)
-- [x] Explorer module: see-through taskbar background
-- [ ] Glass renderer in DWM: blur, edge refraction and rim highlights behind
-      the taskbar
+- [x] Explorer module: taskbar glass with blur, vibrancy, tint and edge
+      lighting, following light and dark mode
+- [ ] Glass renderer in DWM: edge refraction (bending what is behind the
+      glass edge), which composition inside Explorer cannot do
 - [x] Recovery when Explorer restarts
 - [ ] Safety: Windows build check, automatic unhook on failure, clean recovery
       when DWM restarts

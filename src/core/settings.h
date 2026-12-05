@@ -21,7 +21,9 @@ struct Settings {
 
     // Look of the glass, in DIPs.
     float blur = 8.0f;       // frosting (Gaussian standard deviation), 0 to 30
-    float refraction = 14.0f; // how far the edge bends the background, 0 to 40
+    float tint = 20.0f;       // darkening (or lightening, in the light theme), 0 to 100 %
+    float highlight = 60.0f;  // brightness of the rim and sheen, 0 to 100 %
+    float refraction = 14.0f; // how far the edge bends the background, 0 to 40 (not used yet)
 
     bool operator==(const Settings&) const = default;
 };

@@ -11,11 +11,12 @@ A release is final only when all of these pass on the commit you tag:
    soak tests.
 2. Both live tests pass on a real desktop, with the PC unlocked
    (see [TESTING.md](TESTING.md#live-tests-of-the-explorer-module)):
-   - `lumen_explorer_live.exe --cycles 1000` from a Release build;
+   - `lumen_explorer_live.exe --cycles 1000` from a Release build, without
+     touching the PC (INCONCLUSIVE means: run it again);
    - `tests\live\explorer_restart.ps1` with a Debug build.
 3. You have used the build yourself for a while: the taskbar turns
-   see-through, quitting restores it, and nothing else on the desktop
-   changed.
+   to glass in light and dark mode, quitting restores it, and nothing else
+   on the desktop changed.
 
 ## Steps
 

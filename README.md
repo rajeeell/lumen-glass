@@ -3,9 +3,9 @@
 Liquid-glass style transparency for the whole Windows 11 desktop: the taskbar,
 the Start menu, system flyouts and app windows.
 
-> **Status: preview.** The taskbar part works: its background turns
-> see-through. The full glass effect, Start, flyouts and app windows are
-> still being built; see the [roadmap](docs/ROADMAP.md).
+> **Status: preview.** The taskbar has glass: frosted, tinted and lit at the
+> edge, following light and dark mode. Edge refraction, Start, flyouts and
+> app windows are still being built; see the [roadmap](docs/ROADMAP.md).
 
 ## Try it
 
@@ -15,8 +15,9 @@ the Start menu, system flyouts and app windows.
    [CI run](https://github.com/rajeeell/lumen-glass/actions/workflows/ci.yml),
    or [build it yourself](docs/BUILDING.md).
 2. Keep `lumen-glass.exe` and `lumen-explorer.dll` together in one folder and
-   run `lumen-glass.exe`. A tray icon appears and the taskbar turns
-   see-through.
+   run `lumen-glass.exe`. A tray icon appears and the taskbar turns to
+   glass. To change how it looks (blur, tint, highlight), right-click the
+   tray icon and choose **Open settings file**.
 3. Right-click the tray icon and choose **Quit** to turn it off. The taskbar
    goes back to exactly how Windows draws it.
 
@@ -31,7 +32,7 @@ Lumen Glass replaces Windows' flat backgrounds with glass that blurs and
 | Surface | How |
 | --- | --- |
 | App windows (title bars, frames, and apps that use Mica or Acrylic) | A glass renderer inside the Windows compositor (`dwm.exe`) |
-| Taskbar, Start menu, quick settings, notification center, context menus | A module in `explorer.exe` that makes their backgrounds see-through so the glass shows |
+| Taskbar, Start menu, quick settings, notification center, context menus | A module in `explorer.exe` that puts glass under their content (working today on the taskbar) |
 
 **What it can't do:** most apps paint their own solid backgrounds, so on app
 windows the glass shows in the title bar and frame, not across the whole app.
@@ -53,7 +54,7 @@ No tool can change how an app draws its own content.
 
 - Windows 11
 - For the glass renderer, when it arrives: administrator rights, to load it
-  into `dwm.exe`. The see-through taskbar needs none.
+  into `dwm.exe`. The taskbar glass needs none.
 
 > **Heads-up:** Lumen Glass modifies running Windows processes. Windows updates
 > can change their internals; Lumen Glass checks the build before hooking and

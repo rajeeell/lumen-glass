@@ -10,23 +10,29 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
-- Explorer module (`lumen-explorer.dll`): makes the Windows 11 taskbar's
-  background see-through, so the blur behind it shows. Loaded through XAML
-  diagnostics (no administrator rights needed), restored exactly when you
-  quit, turn it off in the settings, or when Lumen Glass is closed in any
-  other way. See [docs/EXPLORER.md](docs/EXPLORER.md).
+- Explorer module (`lumen-explorer.dll`): gives the Windows 11 taskbar glass.
+  What is behind the taskbar shows through frosted and slightly more vivid,
+  under a tint that keeps icons readable, with a bright top edge and a soft
+  sheen. It follows light and dark mode, is drawn by DWM on the GPU and
+  costs nothing while nothing changes. Loaded through XAML diagnostics (no
+  administrator rights needed), restored exactly when you quit, turn it off
+  in the settings, or when Lumen Glass is closed in any other way. See
+  [docs/EXPLORER.md](docs/EXPLORER.md).
+- `Tint` and `Highlight` settings, and `Blur` now works. See
+  [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 - `--dump-taskbar` writes the taskbar's element tree to a file for bug
   reports; `--no-explorer` leaves the taskbar alone.
 - Live test for the Explorer module that checks Explorer's memory and
-  handle counts stay flat over 1,000 on/off cycles, and that the change
-  really happened. It fails instead of passing when it cannot read the
-  screen.
-- Live test for Explorer restarts: the taskbar must be see-through again in
-  each new Explorer (about 2 seconds in testing), and Lumen Glass must not
-  grow or leak.
-- The Explorer module reports how many taskbars it has made see-through, so
-  tests can check without reading the screen. Protocol version 2: restart
-  Explorer after updating from an earlier build.
+  handle counts stay flat over thousands of on/off and look changes, and
+  that each change really happened. It fails instead of passing when it
+  cannot read the screen (including while the PC is locked), and reports
+  INCONCLUSIVE when the PC was used during the run.
+- Live test for Explorer restarts: the taskbar must have glass again in each
+  new Explorer (2 to 9 seconds in testing), and Lumen Glass must not grow or
+  leak.
+- The Explorer module reports how many taskbars show glass with the latest
+  look, so tests can check without reading the screen. Protocol version 3:
+  restart Explorer after updating from an earlier build.
 - Debug builds report heap corruption and failed assertions on stderr and
   exit with a known code (5 for `lumen-glass.exe`, 3 for the unit tests)
   instead of showing a dialog that would hang a test run.
@@ -48,7 +54,8 @@ Until 1.0.0, minor versions may contain breaking changes.
   or USER object growth, on idle CPU use, or on more than 25 MB of memory.
   See [docs/TESTING.md](docs/TESTING.md).
 - CI on every pull request: clean Release and Debug builds with all tests,
-  plus an AddressSanitizer build.
+  plus an AddressSanitizer build. The Explorer module is never built with
+  AddressSanitizer, because Explorer cannot load its runtime.
 - App icon.
 - Project scaffolding: license, contribution guidelines, code of conduct,
   security policy, issue and pull request templates, and design documents.
