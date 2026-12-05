@@ -33,14 +33,17 @@ lumen-glass.exe (controller, runs as the user)
 | --- | --- |
 | `src/core` | Pure code with no Windows calls: text and INI parsing, settings, command-line options, glass geometry. Unit tested. |
 | `src/controller` | `lumen-glass.exe`: tray icon, settings file, main window |
+| `src/explorer` | `lumen-explorer.dll`, loaded into `explorer.exe`: see-through taskbar ([details](EXPLORER.md)) |
 | `src/win` | Small Windows helpers shared by the programs |
 | `res` | Icon, version information and application manifest |
 | `tests/unit` | Unit tests for `src/core` |
 | `tests/soak` | Soak test that drives the real controller and checks for leaks and idle cost |
+| `tests/live` | Live test of the Explorer module on the real taskbar (run by hand) |
 | `tools` | Scripts, such as the icon generator |
 
 The controller wakes only for window messages: the tray icon, Explorer
-restarting (`TaskbarCreated`), and its menu. It has no timers.
+restarting (`TaskbarCreated`), and its menu. Its only timer is a short retry,
+two seconds apart and at most 15 times, while Explorer is still starting.
 
 ## Why the glass is cheap
 

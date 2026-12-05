@@ -10,6 +10,15 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- Explorer module (`lumen-explorer.dll`): makes the Windows 11 taskbar's
+  background see-through, so the blur behind it shows. Loaded through XAML
+  diagnostics (no administrator rights needed), restored exactly when you
+  quit, turn it off in the settings, or when Lumen Glass is closed in any
+  other way. See [docs/EXPLORER.md](docs/EXPLORER.md).
+- `--dump-taskbar` writes the taskbar's element tree to a file for bug
+  reports; `--no-explorer` leaves the taskbar alone.
+- Live test for the Explorer module that checks Explorer's memory and
+  handle counts stay flat over 1,000 on/off cycles.
 - Controller app (`lumen-glass.exe`): tray icon with a menu to open and
   reload the settings file, a commented `settings.ini` written on first run,
   single-instance check, and recovery when Explorer restarts. It stays idle

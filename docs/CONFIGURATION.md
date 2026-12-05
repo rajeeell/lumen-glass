@@ -10,9 +10,9 @@ The file is created with comments and default values the first time Lumen
 Glass runs. To edit it, choose **Open settings file** from the tray icon's
 menu, save your changes, then choose **Reload settings**.
 
-> **Pre-release note:** in the current development builds only the
-> controller (tray icon and settings) exists. It reads every setting below,
-> but the glass itself arrives in later releases; see the
+> **Pre-release note:** in the current development builds, `Enabled` and
+> `Taskbar` work: they make the taskbar background see-through. The other
+> settings are read but take effect in later releases; see the
 > [roadmap](ROADMAP.md).
 
 ## Settings
@@ -35,7 +35,7 @@ Refraction=14
 | Section | Key | Values | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `General` | `Enabled` | on/off | `1` | Master switch. `0` turns every effect off. |
-| `Surfaces` | `Taskbar` | on/off | `1` | Glass on the taskbar |
+| `Surfaces` | `Taskbar` | on/off | `1` | Glass on the taskbar. Today: makes its background see-through ([how](EXPLORER.md)) |
 | `Surfaces` | `Start` | on/off | `1` | Glass on the Start menu |
 | `Surfaces` | `Flyouts` | on/off | `1` | Glass on quick settings, the notification center and context menus |
 | `Surfaces` | `Windows` | on/off | `1` | Glass on app title bars and frames |
@@ -63,13 +63,16 @@ Refraction=14
 ## Command line
 
 ```
-lumen-glass [--config-dir <folder>] [--instance <name>]
+lumen-glass [--config-dir <folder>] [--instance <name>] [--no-explorer]
+lumen-glass --dump-taskbar
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--config-dir <folder>` | Read `settings.ini` from another folder, for example for a portable copy |
 | `--instance <name>` | Run a separate copy beside the normal one. Used by the tests. 1 to 32 letters, digits, `.`, `-` or `_` |
+| `--no-explorer` | Leave the taskbar alone. Used by the tests |
+| `--dump-taskbar` | Write the taskbar's element tree to `%TEMP%umenglass	askbar-tree.txt` and exit. useful for bug reports |
 | `--help` | Show the options |
 
 Only one copy runs per instance name. Starting a second one does nothing

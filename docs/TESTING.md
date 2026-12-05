@@ -36,8 +36,9 @@ TEST(SettingsAreRead) {
 ## Soak test
 
 `tests/soak` (`lumen_soak.exe`) runs the real `lumen-glass.exe` with its own
-temporary settings folder and instance name, so it never touches your
-settings or a copy of Lumen Glass you are running. It:
+temporary settings folder and instance name, and with `--no-explorer`, so it
+never touches your settings, your taskbar or a copy of Lumen Glass you are
+running. It:
 
 1. checks that the default settings file is written on first run;
 2. checks that a second copy with the same instance name exits with code 3;
@@ -78,6 +79,33 @@ check for leaks.
 `lumen-glass.exe` has no console, so sanitizer reports are written to
 `build-asan\asan-logs\asan.<process id>`. CI uploads that folder when the job
 fails.
+
+## Live test of the Explorer module
+
+`tests/live` (`lumen_explorer_live.exe`) checks the Explorer module against
+the real taskbar, so it is **not** part of `ctest` or CI. Run it by hand on
+your desktop after changing anything in `src/explorer`:
+
+```powershell
+buildReleaseumen_explorer_live.exe --cycles 1000
+```
+
+It loads `lumen-explorer.dll` into Explorer if needed, then:
+
+1. checks the module answers and tracks one taskbar background per monitor,
+   and not the thumbnail popup's;
+2. turns the taskbar see-through and back, and checks a taskbar pixel returns
+   to exactly its old colour;
+3. repeats that many times and **fails if Explorer's private memory grows
+   by more than 1 MB, or its handles, GDI or USER objects grow**;
+4. leaves the taskbar as Windows draws it.
+
+Result on the machine this was written on (1,000 cycles): Explorer's private
+memory, handles, GDI and USER objects did not change at all.
+
+Windows keeps `lumen-explorer.dll` loaded until Explorer restarts, so after
+rebuilding the module, restart Explorer before running the live test, or the
+old module is tested.
 
 ## Testing the tests
 
