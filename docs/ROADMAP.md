@@ -14,6 +14,7 @@ feedback; open an issue to discuss anything here.
       lighting, following light and dark mode
 - [ ] Glass renderer in DWM: edge refraction (bending what is behind the
       glass edge), which composition inside Explorer cannot do
+      ([design](DWM.md))
 - [x] Recovery when Explorer restarts
 - [x] Safety: crash guard that turns the taskbar glass off if Explorer keeps
       crashing; the glass survives graphics resets
