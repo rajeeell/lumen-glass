@@ -139,8 +139,15 @@ build\Release\lumen_explorer_live.exe --surface start --cycles 1000
 The same test against `StartMenuExperienceHost.exe`: it checks the module
 tracks one or two Start panels (the menu and its side panel) and measures the
 Start host instead of Explorer. Start is closed while it runs, so there is no
-pixel check. A fresh Start host still grows by itself for a while after it
-starts; if you just restarted it, wait a minute before measuring.
+pixel check. The Start host keeps working for a while after it starts and
+after Start was opened (one run started right after opening Start three
+times saw 2.3 MB and 57 handles of growth that Start released later). If you
+just restarted it or opened Start, wait a minute before measuring.
+
+Results on the machine this was written on (4 runs in a row, 4,200 cycles,
+Start not opened): the Start host's private memory went from 116,344 KB to
+116,292 KB and its handles from 1,960 to 1,954. On screen, Start with the
+glass removed matched Start before the glass at every sampled pixel.
 
 To check Start by eye: with Lumen Glass running, open Start over a colourful
 window or wallpaper. The colours should show through, frosted, under a dark
