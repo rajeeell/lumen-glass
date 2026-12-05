@@ -53,6 +53,7 @@ set(lumen_core_sources
   src/core/geometry.cpp
   src/core/glass_look.cpp
   src/core/options.cpp
+  src/core/refraction.cpp
   src/core/settings.cpp
   src/core/startup.cpp
   src/core/surface_targets.cpp
@@ -102,6 +103,7 @@ if(LUMEN_BUILD_TESTS)
     tests/unit/geometry_tests.cpp
     tests/unit/glass_look_tests.cpp
     tests/unit/options_tests.cpp
+    tests/unit/refraction_tests.cpp
     tests/unit/settings_tests.cpp
     tests/unit/startup_tests.cpp
     tests/unit/surface_targets_tests.cpp
@@ -139,7 +141,12 @@ if(LUMEN_BUILD_TESTS)
   target_link_libraries(lumen_explorer_live PRIVATE lumen_core wtsapi32)
   add_dependencies(lumen_explorer_live lumen-explorer)
 
-  list(APPEND lumen_executables lumen_unit_tests lumen_soak lumen_explorer_live)
+  # Draws the refraction recipe over a picture, to judge and tune the lens
+  # (see docs/DWM.md). A development tool, not shipped.
+  add_executable(lumen_refraction_preview tools/refraction_preview.cpp)
+  target_link_libraries(lumen_refraction_preview PRIVATE lumen_core windowscodecs ole32)
+
+  list(APPEND lumen_executables lumen_unit_tests lumen_soak lumen_explorer_live lumen_refraction_preview)
 endif()
 
 if(LUMEN_ASAN)

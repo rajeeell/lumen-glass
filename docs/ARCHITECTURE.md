@@ -31,7 +31,8 @@ lumen-glass.exe (controller, runs as the user)
   already owns the GPU and every window's pixels. That is the only place where
   the real content behind a window is available without screen capture, so
   refraction costs almost nothing extra. Loading code into `dwm.exe` needs
-  administrator rights.
+  administrator rights. Its design, and what was found inside DWM, is in
+  [DWM.md](DWM.md).
 
 ## Code layout
 

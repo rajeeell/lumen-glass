@@ -10,6 +10,11 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **Refraction groundwork:** the design of the DWM renderer that will bend
+  the backdrop at the glass's edges ([docs/DWM.md](docs/DWM.md)), and its
+  lens recipe as tested code (`src/core/refraction.*`) with a preview tool,
+  `lumen_refraction_preview`, that draws it over a picture. Nothing in the
+  app uses it yet.
 - **Flyout glass:** quick settings (Win+A), the notification center and
   calendar (Win+N) and pop-up notifications get the same glass as Start,
   under their content, with Windows' outline kept. Turned on by the
