@@ -15,4 +15,4 @@
 - [ ] The project builds and `ctest` passes.
 - [ ] `CHANGELOG.md` has an entry under `[Unreleased]` (for user-visible changes).
 - [ ] Documentation in `docs/` is updated (if behaviour or configuration changed).
-- [ ] No work runs while the dock is idle (no new timers or polling).
+- [ ] No work runs while nothing on screen is changing (no new timers or polling).

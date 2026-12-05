@@ -1,12 +1,12 @@
 name: Feature request
-description: Suggest an idea or improvement for Lumen Dock.
+description: Suggest an idea or improvement for Lumen Glass.
 labels: ["enhancement", "triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Please check the [roadmap](https://github.com/rajeeell/lumen-dock/blob/main/docs/ROADMAP.md)
-        and existing issues first. Keep in mind that Lumen Dock's top priority
+        Please check the [roadmap](https://github.com/rajeeell/lumen-glass/blob/main/docs/ROADMAP.md)
+        and existing issues first. Keep in mind that Lumen Glass's top priority
         is staying lightweight.
   - type: textarea
     id: problem

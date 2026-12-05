@@ -13,4 +13,10 @@ Until 1.0.0, minor versions may contain breaking changes.
 - Project scaffolding: license, contribution guidelines, code of conduct,
   security policy, issue and pull request templates, and design documents.
 
-[Unreleased]: https://github.com/rajeeell/lumen-dock/commits/main
+### Changed
+
+- Renamed the project from Lumen Dock to Lumen Glass. The goal is now glass
+  transparency across the whole desktop (taskbar, Start, flyouts and app
+  windows) instead of a dock.
+
+[Unreleased]: https://github.com/rajeeell/lumen-glass/commits/main

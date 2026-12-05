@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Lumen Dock is broken or behaves unexpectedly.
+description: Something in Lumen Glass is broken or behaves unexpectedly.
 labels: ["bug", "triage"]
 body:
   - type: markdown
@@ -19,7 +19,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Start Lumen Dock
+        1. Start Lumen Glass
         2. Hover over the third icon
         3. ...
     validations:
@@ -33,8 +33,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Lumen Dock version
-      description: From the dock's right-click menu, or the commit you built from.
+      label: Lumen Glass version
+      description: From the tray icon's About entry, or the commit you built from.
       placeholder: 0.1.0
     validations:
       required: true

@@ -1,6 +1,6 @@
-# Contributing to Lumen Dock
+# Contributing to Lumen Glass
 
-Thanks for your interest in Lumen Dock! This document explains how to propose
+Thanks for your interest in Lumen Glass! This document explains how to propose
 changes and what we expect from a pull request.
 
 By participating you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
@@ -19,15 +19,18 @@ By participating you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Ground rules for code
 
-Lumen Dock's main promise is that it is *light*. Every change is reviewed with
+Lumen Glass's main promise is that it is *light*. Every change is reviewed with
 that in mind:
 
 1. **No work while idle.** Nothing may run on a timer or render loop while the
-   dock is not animating. Prefer window messages and system notifications over
+   glass is not animating. Prefer window messages and system notifications over
    polling.
 2. **No continuous screen capture** in the default configuration.
-3. **Documented Windows APIs only.** No code injection into other processes and
-   no patching of system files.
+3. **Hooks must never take Windows down.** Lumen Glass runs code inside
+   `dwm.exe` and `explorer.exe`, so a bug there can blank or restart the
+   desktop. Hook code must check every pointer, verify the Windows build it
+   was written for before hooking anything, and on any doubt unhook itself
+   and leave Windows exactly as it was. Never patch files on disk.
 4. **No new runtime dependencies** (frameworks, web views, managed runtimes)
    without discussing it in an issue first.
 5. **Respect user settings**: battery saver, reduced motion (animation effects
@@ -38,7 +41,7 @@ numbers in the pull request (Task Manager's *Details* tab is enough).
 
 ## Development setup
 
-See [docs/BUILDING.md](docs/BUILDING.md) for the toolchain and build commands.
+Build instructions (`docs/BUILDING.md`) arrive together with the first code.
 
 ## Coding style
 
@@ -46,7 +49,7 @@ See [docs/BUILDING.md](docs/BUILDING.md) for the toolchain and build commands.
 - Format with the repository's [`.clang-format`](.clang-format) file.
 - Use `Microsoft::WRL::ComPtr` for COM objects; never call `Release()` by hand.
 - Check every `HRESULT`. Failures in optional features should degrade
-  gracefully instead of crashing the dock.
+  gracefully instead of crashing Explorer, DWM or Lumen Glass.
 - Keep pure logic (layout, math) free of Windows API calls so it can be unit
   tested in `tests/`.
 
@@ -56,7 +59,7 @@ See [docs/BUILDING.md](docs/BUILDING.md) for the toolchain and build commands.
   `refactor/…`, `build/…` or `ci/…`.
 - Write commit messages in the
   [Conventional Commits](https://www.conventionalcommits.org/) style, for
-  example `feat(dock): add running-app indicators` or
+  example `feat(taskbar): make the taskbar background glass` or
   `fix(glass): handle tiled wallpapers`.
 
 ## Pull requests
