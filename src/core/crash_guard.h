@@ -63,4 +63,9 @@ using CrashGuards = std::array<CrashGuard, kSurfaceCount>;
 CrashGuard CrashGuardFromIni(const IniDocument& ini, Surface surface);
 std::wstring CrashGuardsToIni(const CrashGuards& guards);
 
+// One guard as one section of a file of its own, for a part outside the
+// shell: the DWM renderer keeps [DWM] in dwm-safety.ini (see docs/DWM.md).
+CrashGuard CrashGuardFromIniSection(const IniDocument& ini, std::wstring_view section);
+std::wstring CrashGuardToIniSection(std::wstring_view section, const CrashGuard& guard);
+
 } // namespace lumen

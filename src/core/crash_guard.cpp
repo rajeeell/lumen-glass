@@ -80,8 +80,8 @@ const wchar_t* GuardSection(Surface surface) {
     return L"Unknown";
 }
 
-std::wstring GuardSectionText(const wchar_t* section, const CrashGuard& guard) {
-    return std::wstring(L"[") + section + L"]\r\n" +
+std::wstring GuardSectionText(std::wstring_view section, const CrashGuard& guard) {
+    return L"[" + std::wstring(section) + L"]\r\n" +
            L"Crashes=" + std::to_wstring(guard.crashes) + L"\r\n" +
            L"LastCrash=" + std::to_wstring(guard.lastCrash) + L"\r\n" +
            L"Off=" + (guard.off ? L"1" : L"0") + L"\r\n" +
@@ -92,8 +92,11 @@ std::wstring GuardSectionText(const wchar_t* section, const CrashGuard& guard) {
 } // namespace
 
 CrashGuard CrashGuardFromIni(const IniDocument& ini, Surface surface) {
+    return CrashGuardFromIniSection(ini, GuardSection(surface));
+}
+
+CrashGuard CrashGuardFromIniSection(const IniDocument& ini, std::wstring_view section) {
     CrashGuard guard;
-    const wchar_t* section = GuardSection(surface);
     const auto get = [&](const wchar_t* key) { return ini.Get(section, key).value_or(L""); };
     const long long crashes = ParseCount(get(L"Crashes"), 0);
     guard.crashes = static_cast<int>(crashes > 1000 ? 1000 : crashes);
@@ -109,6 +112,10 @@ std::wstring CrashGuardsToIni(const CrashGuards& guards) {
                         L"; Delete this file to reset it.\r\n";
     for (size_t i = 0; i < kSurfaceCount; ++i) text += GuardSectionText(GuardSection(kAllSurfaces[i]), guards[i]);
     return text;
+}
+
+std::wstring CrashGuardToIniSection(std::wstring_view section, const CrashGuard& guard) {
+    return GuardSectionText(section, guard);
 }
 
 } // namespace lumen

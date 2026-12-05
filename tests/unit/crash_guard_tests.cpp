@@ -96,6 +96,15 @@ TEST(GuardSurvivesTheFile) {
     CHECK(CrashGuardFromIni(empty, Surface::Taskbar) == CrashGuard{});
 }
 
+TEST(AGuardFitsInASectionOfItsOwn) {
+    CrashGuard g;
+    RecordHostExit(g, kAccessViolation, kT, L"26300.7019", L"0.2.0");
+    const IniDocument file = IniDocument::Parse(L"; header\r\n" + CrashGuardToIniSection(L"DWM", g));
+    CHECK(CrashGuardFromIniSection(file, L"DWM") == g);
+    CHECK(CrashGuardFromIniSection(file, L"Explorer") == CrashGuard{});
+    CHECK(CrashGuardFromIniSection(IniDocument::Parse(L""), L"DWM") == CrashGuard{});
+}
+
 TEST(EachSurfaceHasItsOwnGuard) {
     // Every surface's guard comes back from the file as it went in, and only
     // to that surface.

@@ -263,6 +263,42 @@ code 0. Run it after changing `src/controller/startup_entry.*`.
 It does not sign out and back in. The command it writes is checked by unit
 tests (`tests/unit/startup_tests.cpp`), which split it the way Windows does.
 
+## Live test of the DWM host
+
+From an elevated PowerShell:
+
+```powershell
+build\Release\lumen_dwm_live.exe
+```
+
+**This loads code into `dwm.exe` and restarts DWM three times**: the screen
+goes black for a moment each time. Save your work first. A small test
+window moves around during the soak. Options: `--soak-seconds N` (default
+180). It checks, against the real DWM (see [DWM.md](DWM.md#stage-1-as-built)):
+
+1. `--stop` with no host running says so;
+2. `--once` loads the module, once only, and secures
+   `%ProgramData%\LumenGlass` (owner Administrators, its own rules, nothing
+   writable by users);
+3. the module's checks: the right builds start it; another build of
+   `dwmcore.dll`, another handshake version, or a DLL DWM does not have leave
+   it inert with the matching result;
+4. a soak with DWM drawing all the time (a moving window): DWM's memory and
+   handles stay level;
+5. the watching host: a second host refuses to run; after DWM ends normally
+   it loads the module into the new DWM and counts no crash; after DWM ends
+   with 0xC0000005 (how a crash looks, without crashing anything) it counts
+   one crash and loads it again;
+6. `--stop` ends the host with code 0;
+7. finally it deletes the crash record and restarts DWM once more, so DWM
+   runs without the module.
+
+Results on the machine this was written on (Release, Windows 11 build
+26300, udwm 10.0.26100.9949): passed, 32 checks. `--once` took 141 ms.
+Loading the module added 0.1 MB to DWM's private memory and no handles.
+Over a 180-second soak DWM went from 424.9 to 424.8 MB and 5,348 to 5,348
+handles, against its own 10 MB of noise over 30 seconds without the module.
+
 ## Testing the tests
 
 A test that never fails proves nothing, so the harness itself was checked by

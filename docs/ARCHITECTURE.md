@@ -41,12 +41,13 @@ lumen-glass.exe (controller, runs as the user)
 | `src/core` | Pure code with no Windows calls: text and INI parsing, settings, command-line options, glass geometry. Unit tested. |
 | `src/controller` | `lumen-glass.exe`: tray icon, settings file, main window |
 | `src/explorer` | `lumen-explorer.dll`, loaded into the shell: taskbar and Start glass ([details](EXPLORER.md)) |
+| `src/dwm` | The DWM renderer: `lumen-dwm.dll`, loaded into `dwm.exe`, and `lumen-dwm-host.exe`, the elevated program that loads it ([details](DWM.md)). Not used by the app yet. |
 | `src/win` | Small Windows helpers shared by the programs |
 | `res` | Icon, version information and application manifest |
 | `tests/unit` | Unit tests for `src/core` |
 | `tests/soak` | Soak test that drives the real controller and checks for leaks and idle cost |
-| `tests/live` | Live tests on the real desktop: the Explorer module, Explorer restarts, the crash guard and Start with Windows (run by hand) |
-| `tools` | Scripts, such as the icon generator |
+| `tests/live` | Live tests on the real desktop: the Explorer module, Explorer restarts, the crash guard, Start with Windows and the DWM host (run by hand) |
+| `tools` | Scripts, such as the icon generator, and the refraction preview |
 
 The controller wakes only for window messages: the tray icon, Explorer
 restarting (`TaskbarCreated`), Start's process ending (a thread-pool wait
