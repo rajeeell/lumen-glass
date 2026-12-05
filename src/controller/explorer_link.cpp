@@ -3,9 +3,13 @@
 
 #include "controller/explorer_link.h"
 
+#include <aclapi.h>
+#include <sddl.h>
 #include <tlhelp32.h>
 #include <xamlOM.h>
 
+#include <cwchar>
+#include <iterator>
 #include <utility>
 
 #include "explorer/protocol.h"
@@ -44,7 +48,52 @@ DWORD ProcessIdByName(const wchar_t* executable) {
     return 0;
 }
 
+// Adds `access` for ALL APPLICATION PACKAGES (S-1-15-2-1) to an object's
+// DACL, keeping every other entry. Sandboxed (AppContainer) processes such as
+// ShellExperienceHost.exe are denied what this group is not allowed.
+bool AllowAppPackages(const wchar_t* path, HANDLE handle, SE_OBJECT_TYPE type, DWORD access) {
+    PSID packages = nullptr;
+    if (!ConvertStringSidToSidW(L"S-1-15-2-1", &packages)) return false;
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    DWORD error = path ? GetNamedSecurityInfoW(path, type, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl,
+                                               nullptr, &descriptor)
+                       : GetSecurityInfo(handle, type, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr,
+                                         &descriptor);
+    PACL updated = nullptr;
+    if (error == ERROR_SUCCESS) {
+        EXPLICIT_ACCESS_W entry{};
+        entry.grfAccessPermissions = access;
+        entry.grfAccessMode = GRANT_ACCESS;
+        entry.grfInheritance = NO_INHERITANCE;
+        entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        entry.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+        entry.Trustee.ptstrName = static_cast<LPWSTR>(packages);
+        error = SetEntriesInAclW(1, &entry, dacl, &updated);
+    }
+    if (error == ERROR_SUCCESS) {
+        error = path ? SetNamedSecurityInfoW(const_cast<wchar_t*>(path), type, DACL_SECURITY_INFORMATION, nullptr,
+                                             nullptr, updated, nullptr)
+                     : SetSecurityInfo(handle, type, DACL_SECURITY_INFORMATION, nullptr, nullptr, updated, nullptr);
+    }
+    if (updated) LocalFree(updated);
+    if (descriptor) LocalFree(descriptor);
+    LocalFree(packages);
+    return error == ERROR_SUCCESS;
+}
+
 } // namespace
+
+void ExplorerLink::PrepareSandboxedHost() {
+    if (sandboxPrepared_) return;
+    // The module file must be readable for the sandboxed host to load it.
+    // Our own process must allow waiting on it, so the module can restore the
+    // shell if we end without saying so (it watches us with a wait).
+    const bool file = AllowAppPackages(modulePath_.c_str(), nullptr, SE_FILE_OBJECT,
+                                       FILE_GENERIC_READ | FILE_GENERIC_EXECUTE);
+    const bool process = AllowAppPackages(nullptr, GetCurrentProcess(), SE_KERNEL_OBJECT, SYNCHRONIZE);
+    sandboxPrepared_ = file && process;
+}
 
 DWORD ExplorerLink::HostProcessId() const {
     // The taskbar's window names the right Explorer (there may be other
@@ -54,11 +103,10 @@ DWORD ExplorerLink::HostProcessId() const {
 
 ExplorerLink::ExplorerLink(std::wstring modulePath, Surface surface)
     : modulePath_(std::move(modulePath)), surface_(surface),
-      setEnabled_(RegisterWindowMessageW(explorer::kSetEnabledMessage)),
+      setGlass_(RegisterWindowMessageW(explorer::kSetGlassMessage)),
       status_(RegisterWindowMessageW(explorer::kStatusMessage)),
       applied_(RegisterWindowMessageW(explorer::kAppliedMessage)),
-      dump_(RegisterWindowMessageW(explorer::kDumpTreeMessage)),
-      version_(RegisterWindowMessageW(explorer::kVersionMessage)) {}
+      dump_(RegisterWindowMessageW(explorer::kDumpTreeMessage)) {}
 
 HWND ExplorerLink::FindModuleWindow(DWORD hostPid) const {
     HWND window = nullptr;
@@ -86,14 +134,17 @@ ExplorerLink::Result ExplorerLink::Connect(HWND& window, const wchar_t* initiali
     if (!pid) return Result::NoHost;
 
     if (HWND existing = FindModuleWindow(pid)) {
-        LRESULT reply = 0;
-        if (!Send(existing, version_, 0, reply)) return Result::NotResponding;
-        if (reply != explorer::kReplyOk + explorer::kProtocolVersion) return Result::WrongVersion;
+        // Reading another process's window title asks nothing of it, so this
+        // works while the host is suspended.
+        wchar_t title[64] = {};
+        GetWindowTextW(existing, title, static_cast<int>(std::size(title)));
+        if (std::wcscmp(title, explorer::kWindowTitle) != 0) return Result::WrongVersion;
         window = existing;
         return Result::Ok;
     }
 
     if (GetFileAttributesW(modulePath_.c_str()) == INVALID_FILE_ATTRIBUTES) return Result::ModuleMissing;
+    if (HostIsSandboxed(surface_)) PrepareSandboxedHost();
 
     HMODULE xaml = LoadLibraryExW(L"Windows.UI.Xaml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!xaml) return Result::LoadFailed;
@@ -120,36 +171,26 @@ ExplorerLink::Result ExplorerLink::Connect(HWND& window, const wchar_t* initiali
 }
 
 ExplorerLink::Result ExplorerLink::Apply(bool glass, const GlassLook* look) {
+    if (look) look_ = Sanitize(*look);
     HWND window = nullptr;
     const Result result = Connect(window, L"");
     if (result != Result::Ok) return result;
-    LRESULT reply = 0;
-    if (look) {
-        const GlassLook clean = Sanitize(*look);
-        explorer::LookData data{clean.blur, clean.tint, clean.highlight, clean.lightTheme ? 1u : 0u};
-        COPYDATASTRUCT copy{};
-        copy.dwData = explorer::kLookDataId;
-        copy.cbData = sizeof(data);
-        copy.lpData = &data;
-        if (!Send(window, WM_COPYDATA, 0, reply, reinterpret_cast<LPARAM>(&copy)) || reply != explorer::kReplyOk) {
-            return Result::NotResponding;
-        }
-    }
-    // lParam: our process id, so the module restores the surface if we are killed.
-    if (!Send(window, setEnabled_, glass ? 1 : 0, reply, static_cast<LPARAM>(GetCurrentProcessId())) ||
-        reply != explorer::kReplyOk) {
-        return Result::NotResponding;
-    }
-    return Result::Ok;
+    return Post(window, glass) ? Result::Ok : Result::NotResponding;
 }
 
 void ExplorerLink::Restore() {
     const DWORD pid = HostProcessId();
     if (!pid) return;
-    if (HWND window = FindModuleWindow(pid)) {
-        LRESULT reply = 0;
-        Send(window, setEnabled_, 0, reply);
-    }
+    if (HWND window = FindModuleWindow(pid)) Post(window, false);
+}
+
+bool ExplorerLink::Post(HWND window, bool glass) const {
+    GlassRequest request;
+    request.enabled = glass;
+    request.look = look_;
+    // lParam: our process id, so the module restores the surface if we are killed.
+    return setGlass_ && PostMessageW(window, setGlass_, PackGlassRequest(request),
+                                     static_cast<LPARAM>(GetCurrentProcessId()));
 }
 
 int ExplorerLink::Count(UINT message) {

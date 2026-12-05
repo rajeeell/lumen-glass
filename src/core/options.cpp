@@ -30,12 +30,17 @@ CommandLineResult ParseCommandLine(const std::vector<std::wstring>& args) {
             return true;
         };
 
+        const auto dumped = [&]() -> std::optional<Surface> {
+            for (const Surface surface : kAllSurfaces) {
+                if (arg == std::wstring(L"--dump-") + SurfaceName(surface)) return surface;
+            }
+            return std::nullopt;
+        }();
+
         if (arg == L"--help" || arg == L"-h" || arg == L"/?") {
             result.value.showHelp = true;
-        } else if (arg == L"--dump-start") {
-            result.value.dumpStart = true;
-        } else if (arg == L"--dump-taskbar") {
-            result.value.dumpTaskbar = true;
+        } else if (dumped) {
+            result.value.dump = dumped;
         } else if (arg == L"--no-explorer") {
             result.value.noExplorer = true;
         } else if (arg == L"--config-dir") {
@@ -56,15 +61,14 @@ CommandLineResult ParseCommandLine(const std::vector<std::wstring>& args) {
 
 std::wstring_view CommandLineHelp() {
     return L"Usage: lumen-glass [--config-dir <folder>] [--instance <name>] [--no-explorer]\n"
-           L"       lumen-glass --dump-taskbar | --dump-start\n"
+           L"       lumen-glass --dump-<part>\n"
            L"\n"
            L"  --config-dir <folder>  Where settings.ini lives. Default: %APPDATA%\\LumenGlass\n"
            L"  --instance <name>      Run a separate copy, used by the tests. Default: default\n"
-           L"  --no-explorer          Leave the taskbar and Start alone (used by the tests)\n"
-           L"  --dump-taskbar         Write the taskbar's element tree to\n"
-           L"                         %TEMP%\\LumenGlass\\taskbar-tree.txt, then exit\n"
-           L"  --dump-start           Write the Start menu's element tree to\n"
-           L"                         %TEMP%\\LumenGlass\\start-tree.txt, then exit\n"
+           L"  --no-explorer          Leave the shell alone (used by the tests)\n"
+           L"  --dump-<part>          Write the element tree of a part of the shell to a file,\n"
+           L"                         then exit. <part>: taskbar, start, quick-settings or\n"
+           L"                         notifications. Open that part first.\n"
            L"  --help                 Show this text";
 }
 

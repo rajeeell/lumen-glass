@@ -14,7 +14,9 @@ namespace lumen {
 
 // The controller's side of the module (src/explorer) for one surface. Loads
 // the module into the process that hosts the surface (explorer.exe for the
-// taskbar, StartMenuExperienceHost.exe for Start), then tells it what to do.
+// taskbar, StartMenuExperienceHost.exe for Start, and so on), then tells it
+// what to do. What it tells the module is posted, so it also reaches a host
+// that Windows has suspended while its surface is closed.
 class ExplorerLink {
   public:
     enum class Result {
@@ -34,15 +36,18 @@ class ExplorerLink {
     DWORD HostProcessId() const;
 
     // Makes sure the module runs in the current host, loading it if needed,
-    // sends the look (if given) and turns the glass on or off. Safe to call
-    // again, for example after the host restarted.
+    // and asks it to turn the glass on or off, with the given look (or the
+    // last one given). Safe to call again, for example after the host
+    // restarted. The module carries the request out shortly after, or once a
+    // suspended host resumes.
     Result Apply(bool glass, const GlassLook* look = nullptr);
 
     // Restores the surface if the module is loaded. Never loads it.
     void Restore();
 
-    // Number of background elements the module tracks (one per taskbar, two
-    // for Start), or -1 if not connected.
+    // Number of background elements the module tracks (one per taskbar, the
+    // panels of Start or a flyout), or -1 if not connected. Needs an answer,
+    // so -1 while the host is suspended.
     int TrackedTargets();
 
     // How many of those have glass with the latest look, or -1 if not
@@ -59,15 +64,18 @@ class ExplorerLink {
     HWND FindModuleWindow(DWORD hostPid) const;
     Result Connect(HWND& window, const wchar_t* initializationData);
     int Count(UINT message);
+    void PrepareSandboxedHost();
     bool Send(HWND window, UINT message, WPARAM wParam, LRESULT& reply, LPARAM lParam = 0) const;
+    bool Post(HWND window, bool glass) const;
 
     std::wstring modulePath_;
     Surface surface_;
-    UINT setEnabled_;
+    UINT setGlass_;
     UINT status_;
     UINT applied_;
     UINT dump_;
-    UINT version_;
+    GlassLook look_;
+    bool sandboxPrepared_ = false;
 };
 
 // Full path of the running executable, or empty if it cannot be read.

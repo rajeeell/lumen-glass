@@ -66,7 +66,19 @@ bool ForgetAfterUpdate(CrashGuard& guard, std::wstring_view windowsBuild, std::w
 
 namespace {
 
-const wchar_t* GuardSection(Surface surface) { return surface == Surface::Taskbar ? L"Explorer" : L"Start"; }
+const wchar_t* GuardSection(Surface surface) {
+    switch (surface) {
+    case Surface::Taskbar:
+        return L"Explorer";
+    case Surface::Start:
+        return L"Start";
+    case Surface::QuickSettings:
+        return L"QuickSettings";
+    case Surface::Notifications:
+        return L"Notifications";
+    }
+    return L"Unknown";
+}
 
 std::wstring GuardSectionText(const wchar_t* section, const CrashGuard& guard) {
     return std::wstring(L"[") + section + L"]\r\n" +
@@ -92,11 +104,11 @@ CrashGuard CrashGuardFromIni(const IniDocument& ini, Surface surface) {
     return guard;
 }
 
-std::wstring CrashGuardsToIni(const CrashGuard& taskbar, const CrashGuard& start) {
-    return L"; Written by Lumen Glass: its crash guard for the taskbar and Start.\r\n"
-           L"; Delete this file to reset it.\r\n" +
-           GuardSectionText(GuardSection(Surface::Taskbar), taskbar) +
-           GuardSectionText(GuardSection(Surface::Start), start);
+std::wstring CrashGuardsToIni(const CrashGuards& guards) {
+    std::wstring text = L"; Written by Lumen Glass: its crash guard for each part of the shell.\r\n"
+                        L"; Delete this file to reset it.\r\n";
+    for (size_t i = 0; i < kSurfaceCount; ++i) text += GuardSectionText(GuardSection(kAllSurfaces[i]), guards[i]);
+    return text;
 }
 
 } // namespace lumen

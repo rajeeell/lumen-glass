@@ -87,21 +87,35 @@ TEST(GuardSurvivesTheFile) {
     CrashGuard g;
     RecordHostExit(g, kAccessViolation, kT, L"26300.7019", L"0.1.0-dev");
     RecordHostExit(g, kAccessViolation, kT + 3, L"26300.7019", L"0.1.0-dev");
-    const IniDocument file = IniDocument::Parse(CrashGuardsToIni(g, CrashGuard{}));
+    CrashGuards guards{};
+    guards[static_cast<size_t>(Surface::Taskbar)] = g;
+    const IniDocument file = IniDocument::Parse(CrashGuardsToIni(guards));
     CHECK(CrashGuardFromIni(file, Surface::Taskbar) == g);
     CHECK(CrashGuardFromIni(file, Surface::Start) == CrashGuard{});
-    const IniDocument empty = IniDocument::Parse(CrashGuardsToIni(CrashGuard{}, CrashGuard{}));
+    const IniDocument empty = IniDocument::Parse(CrashGuardsToIni(CrashGuards{}));
     CHECK(CrashGuardFromIni(empty, Surface::Taskbar) == CrashGuard{});
 }
 
 TEST(EachSurfaceHasItsOwnGuard) {
-    CrashGuard start;
-    RecordHostExit(start, kAccessViolation, kT, L"26300.7019", L"0.2.0");
-    RecordHostExit(start, kStowedException, kT + 3, L"26300.7019", L"0.2.0");
-    CHECK(start.off);
-    const IniDocument file = IniDocument::Parse(CrashGuardsToIni(CrashGuard{}, start));
-    CHECK(CrashGuardFromIni(file, Surface::Start) == start);
-    CHECK(!CrashGuardFromIni(file, Surface::Taskbar).off);
+    // Every surface's guard comes back from the file as it went in, and only
+    // to that surface.
+    for (const Surface surface : kAllSurfaces) {
+        CrashGuard off;
+        RecordHostExit(off, kAccessViolation, kT, L"26300.7019", L"0.2.0");
+        RecordHostExit(off, kStowedException, kT + 3, L"26300.7019", L"0.2.0");
+        CHECK(off.off);
+        CrashGuards guards{};
+        guards[static_cast<size_t>(surface)] = off;
+        const IniDocument file = IniDocument::Parse(CrashGuardsToIni(guards));
+        for (const Surface other : kAllSurfaces) {
+            CHECK((CrashGuardFromIni(file, other) == off) == (other == surface));
+        }
+    }
+}
+
+TEST(GuardsAreInSurfaceOrder) {
+    // CrashGuards is indexed by Surface, which the controller relies on.
+    for (size_t i = 0; i < kSurfaceCount; ++i) CHECK(static_cast<size_t>(kAllSurfaces[i]) == i);
 }
 
 TEST(OlderSafetyFilesStillRead) {
