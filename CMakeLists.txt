@@ -1,0 +1,112 @@
+# Copyright 2026 The Lumen Glass Authors
+# SPDX-License-Identifier: Apache-2.0
+
+cmake_minimum_required(VERSION 3.25)
+project(LumenGlass VERSION 0.1.0 LANGUAGES CXX RC)
+
+if(NOT WIN32 OR NOT MSVC)
+  message(FATAL_ERROR "Lumen Glass builds on Windows with MSVC (Visual Studio or its Build Tools).")
+endif()
+
+option(LUMEN_BUILD_TESTS "Build the unit tests and the soak test" ON)
+option(LUMEN_ASAN "Build with AddressSanitizer" OFF)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+# Static C runtime: lumen-glass.exe needs no Visual C++ redistributable.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+# Shared compiler settings for every target in this project.
+add_library(lumen_build_options INTERFACE)
+target_compile_definitions(lumen_build_options INTERFACE
+  UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_compile_options(lumen_build_options INTERFACE
+  $<$<COMPILE_LANGUAGE:CXX>:/W4 /WX /permissive- /utf-8 /Zc:__cplusplus /Zc:inline /Gy /Gw>)
+
+if(LUMEN_ASAN)
+  # AddressSanitizer cannot be combined with run-time checks or incremental linking.
+  foreach(flags CMAKE_CXX_FLAGS_DEBUG CMAKE_CXX_FLAGS_RELWITHDEBINFO)
+    string(REPLACE "/RTC1" "" ${flags} "${${flags}}")
+  endforeach()
+  target_compile_options(lumen_build_options INTERFACE $<$<COMPILE_LANGUAGE:CXX>:/fsanitize=address /Zi>)
+  target_link_options(lumen_build_options INTERFACE /INCREMENTAL:NO /DEBUG)
+else()
+  target_compile_options(lumen_build_options INTERFACE $<$<COMPILE_LANGUAGE:CXX>:/guard:cf>)
+  target_link_options(lumen_build_options INTERFACE /guard:cf /CETCOMPAT)
+endif()
+
+configure_file(src/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/version.h @ONLY)
+
+# Pure code with no Windows calls: unit tested.
+add_library(lumen_core STATIC
+  src/core/geometry.cpp
+  src/core/options.cpp
+  src/core/settings.cpp
+  src/core/text.cpp)
+target_include_directories(lumen_core PUBLIC src)
+target_link_libraries(lumen_core PUBLIC lumen_build_options)
+
+# The controller: tray icon and settings.
+add_executable(lumen-glass WIN32
+  src/controller/main.cpp
+  src/controller/settings_store.cpp
+  src/controller/tray_icon.cpp
+  res/lumen-glass.rc
+  res/lumen-glass.manifest)
+target_include_directories(lumen-glass PRIVATE res ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_link_libraries(lumen-glass PRIVATE lumen_core comctl32 ole32 shell32)
+
+set(lumen_executables lumen-glass)
+
+if(LUMEN_BUILD_TESTS)
+  enable_testing()
+
+  add_executable(lumen_unit_tests
+    tests/unit/test_main.cpp
+    tests/unit/geometry_tests.cpp
+    tests/unit/options_tests.cpp
+    tests/unit/settings_tests.cpp
+    tests/unit/text_tests.cpp)
+  target_link_libraries(lumen_unit_tests PRIVATE lumen_core)
+  add_test(NAME unit COMMAND lumen_unit_tests)
+  set_tests_properties(unit PROPERTIES LABELS unit TIMEOUT 120)
+
+  add_executable(lumen_soak tests/soak/soak_main.cpp)
+  target_link_libraries(lumen_soak PRIVATE lumen_core)
+  # The 25 MB ceiling is the project's target. AddressSanitizer reserves far
+  # more memory for itself, so that build only checks for growth.
+  if(LUMEN_ASAN)
+    set(soak_limits --max-private-mb 2048 --max-growth-kb 2048)
+  else()
+    set(soak_limits --max-private-mb 25 --max-growth-kb 64)
+  endif()
+  add_test(NAME soak COMMAND lumen_soak $<TARGET_FILE:lumen-glass> ${soak_limits})
+  set_tests_properties(soak PROPERTIES LABELS soak TIMEOUT 600)
+  if(LUMEN_ASAN)
+    # The sanitizer keeps freed memory in a quarantine (256 MB by default) to
+    # catch use-after-free, which looks like growth. A small quarantine still
+    # catches recent misuse and lets memory level off. Leak checks proper run
+    # in the Release and Debug builds. The controller has no console, so its
+    # reports go to files: build/asan-logs/asan.<pid>. The path is relative to
+    # the build folder (where ctest runs tests) because ':' separates options.
+    file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/asan-logs)
+    set_tests_properties(unit soak PROPERTIES WORKING_DIRECTORY ${CMAKE_BINARY_DIR} ENVIRONMENT
+      "ASAN_OPTIONS=quarantine_size_mb=4:log_path=asan-logs/asan")
+  endif()
+
+  list(APPEND lumen_executables lumen_unit_tests lumen_soak)
+endif()
+
+if(LUMEN_ASAN)
+  # The sanitizer runtime DLL sits next to cl.exe; copy it beside the programs.
+  get_filename_component(compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+  set(asan_dll "${compiler_dir}/clang_rt.asan_dynamic-x86_64.dll")
+  if(NOT EXISTS "${asan_dll}")
+    message(FATAL_ERROR "AddressSanitizer runtime not found at ${asan_dll}")
+  endif()
+  foreach(target IN LISTS lumen_executables)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${asan_dll}" "$<TARGET_FILE_DIR:${target}>")
+  endforeach()
+endif()

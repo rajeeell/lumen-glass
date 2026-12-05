@@ -5,10 +5,11 @@ feedback; open an issue to discuss anything here.
 
 ## 0.1 — Foundation and taskbar
 
-- [ ] Build system, CI with clean builds on every pull request
-- [ ] Test harness: unit tests, plus soak tests that check memory and handle
+- [x] Build system, CI with clean builds on every pull request
+- [x] Test harness: unit tests, plus soak tests that check memory and handle
       counts stay flat over long runs
-- [ ] Controller app: tray icon, settings, start with Windows (opt-in)
+- [x] Controller app: tray icon and settings
+- [ ] Start with Windows (opt-in)
 - [ ] Explorer module: see-through taskbar background
 - [ ] Glass renderer in DWM: blur, edge refraction and rim highlights behind
       the taskbar
