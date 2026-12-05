@@ -8,9 +8,9 @@ This is the planned design. It will be updated as each part lands.
 lumen-glass.exe (controller, runs as the user)
  ├─ tray icon, settings, start with Windows
  ├─ watches Windows builds, Explorer and DWM restarts
- ├─ loads the Explorer module ──▶ explorer.exe
- │                                 glass under the taskbar (today), Start,
- │                                 flyouts and menus
+ ├─ loads the Explorer module ──▶ explorer.exe: glass under the taskbar
+ │                                 StartMenuExperienceHost.exe: Start
+ │                                 (later: flyouts and menus)
  └─ asks the elevated helper ───▶ dwm.exe
                                    glass renderer: blur, refraction and rim
                                    behind windows and shell surfaces
@@ -18,10 +18,12 @@ lumen-glass.exe (controller, runs as the user)
 
 - **Controller.** A small native process with no GPU device of its own, so it
   stays well under the memory target. It never draws glass itself.
-- **Explorer module.** Loaded into `explorer.exe`. Windows 11's taskbar and
-  Start menu are drawn with XAML; the module finds their background elements
-  and puts composition glass under their content (blur, tint and edge light;
-  working today on the taskbar). Refraction needs the DWM renderer.
+- **Explorer module.** Loaded into `explorer.exe` for the taskbar and into
+  `StartMenuExperienceHost.exe` for Start. Both are drawn with XAML; the
+  module finds their background elements and puts composition glass under
+  their content (blur, tint and edge light). Which elements belong to which
+  surface is in `src/core/surface_targets.*`. Refraction needs the DWM
+  renderer.
 - **DWM renderer.** Loaded into `dwm.exe`, the Windows compositor, which
   already owns the GPU and every window's pixels. That is the only place where
   the real content behind a window is available without screen capture, so
@@ -34,7 +36,7 @@ lumen-glass.exe (controller, runs as the user)
 | --- | --- |
 | `src/core` | Pure code with no Windows calls: text and INI parsing, settings, command-line options, glass geometry. Unit tested. |
 | `src/controller` | `lumen-glass.exe`: tray icon, settings file, main window |
-| `src/explorer` | `lumen-explorer.dll`, loaded into `explorer.exe`: taskbar glass ([details](EXPLORER.md)) |
+| `src/explorer` | `lumen-explorer.dll`, loaded into the shell: taskbar and Start glass ([details](EXPLORER.md)) |
 | `src/win` | Small Windows helpers shared by the programs |
 | `res` | Icon, version information and application manifest |
 | `tests/unit` | Unit tests for `src/core` |
@@ -43,8 +45,9 @@ lumen-glass.exe (controller, runs as the user)
 | `tools` | Scripts, such as the icon generator |
 
 The controller wakes only for window messages: the tray icon, Explorer
-restarting (`TaskbarCreated`), and its menu. Its only timer is a short retry,
-two seconds apart and at most 15 times, while Explorer is still starting.
+restarting (`TaskbarCreated`), Start's process ending (a thread-pool wait
+posts a message), and its menu. Its only timer is a short retry, two seconds
+apart and at most 15 times, while a shell process is still starting.
 
 ## Why the glass is cheap
 

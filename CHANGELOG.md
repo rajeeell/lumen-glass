@@ -10,6 +10,14 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **Start menu glass:** the Start menu and its side panel show the desktop
+  through frosted, tinted glass with a bright rim, following light and dark
+  mode. Windows' own outline stays. Turned on by the `Start` setting; restored
+  exactly when you quit or turn it off. Start has its own crash guard and
+  **Turn Start glass back on** menu item, and the glass comes back by itself
+  when Windows restarts Start's process. `--dump-start` writes Start's
+  element tree for bug reports. See
+  [docs/EXPLORER.md](docs/EXPLORER.md#the-start-menu).
 - **Crash guard:** if Explorer crashes twice within 15 minutes while the
   taskbar glass is on, Lumen Glass stops loading its module, says so in a
   notification, and offers **Turn taskbar glass back on** in the menu. It

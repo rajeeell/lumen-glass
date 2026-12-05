@@ -1,8 +1,11 @@
 # The Explorer module
 
-`lumen-explorer.dll` gives the Windows 11 taskbar its glass.
-It runs inside `explorer.exe`. This page explains how it gets there, what it
-changes, and how it stays safe.
+`lumen-explorer.dll` gives the Windows 11 taskbar and Start menu their glass.
+It runs inside the shell process that draws each one: `explorer.exe` for the
+taskbar, `StartMenuExperienceHost.exe` for Start. This page explains how it
+gets there, what it changes, and how it stays safe. The Start menu has its
+own section, [The Start menu](#the-start-menu); everything else applies to
+both.
 
 ## How it gets into Explorer
 
@@ -48,7 +51,7 @@ There is a second `BackgroundFill` in Explorer, behind the thumbnail popup
 that appears when you hover over an app. It sits under `Taskbar.FlyoutFrame`,
 not `Taskbar.TaskbarFrame`, so the module leaves it alone: popups stay
 readable. The matching rules are in
-[`src/core/taskbar_targets.cpp`](../src/core/taskbar_targets.cpp) and are
+[`src/core/surface_targets.cpp`](../src/core/surface_targets.cpp) and are
 unit tested.
 
 ### The glass
@@ -118,6 +121,76 @@ restart: the module can only load once the new Explorer has started its
 XAML, and that time varies from PC to PC. Until then Windows draws its own
 taskbar.
 
+## The Start menu
+
+Start is drawn by its own process, `StartMenuExperienceHost.exe`, which also
+runs as you. The controller finds it by name in your session and loads the
+module into it the same way. The module looks at the name of the process it
+was loaded into to know which surface it serves.
+
+Its XAML tree (build 26300, trimmed):
+
+```
+StartMenu.StartBlendedFlexFrame
+└─ Grid  FrameRoot
+   └─ Grid  AnimationRoot
+      ├─ Grid  MainMenu
+      │  ├─ Border  AcrylicBorder          ← glass placed here
+      │  └─ Grid    MainContent            (pins, recommended, all apps)
+      └─ Grid  RightCompanionContainerGrid (the side panel, when shown)
+         └─ … Border  AcrylicBorder        ← and here
+```
+
+Each panel's background is a `Border` named `AcrylicBorder`, painted with
+Windows' acrylic brush (blurred desktop under a dark or light tint) and a thin
+outline. The module gives that `Border` the glass as a child visual, clipped
+to its rounded corners and inset by the outline's width, so Windows' outline
+stays visible around the glass.
+
+### Seeing through Start
+
+Start is its own window over the desktop, and inside it only Windows' own
+acrylic brush can see the desktop: a composition *host backdrop* brush draws
+black there, and a new acrylic brush falls back to a solid colour. So the
+module keeps Windows' brush and changes it in place: it sets the brush's
+`TintOpacity` and `TintLuminosityOpacity` to 0, which leaves only the blurred
+desktop. The glass samples that through a backdrop brush and adds its own
+layers:
+
+| Layer | What it is |
+| --- | --- |
+| Backdrop | The blurred desktop, blurred again by `Blur` and made more vivid (saturation 1.5) |
+| Tint | As on the taskbar but stronger (a quarter of the way from `Tint` to opaque), because Start shows small text over busy wallpapers |
+| Sheen | A soft white gradient over the top 30% |
+| Glow | A thin white gradient under the top edge |
+| Rims | A one-pixel bright line along the top edge and a fainter one along the bottom |
+
+The recipe is `PanelGlassLayers` in
+[`src/core/glass_look.cpp`](../src/core/glass_look.cpp), unit tested like the
+taskbar's.
+
+### Restoring Start
+
+The module saves the brush's two tint values before changing them and puts
+them back exactly. Both panels may share one brush, so it counts its users and
+restores the brush when the last panel lets go of it. When you change between
+light and dark mode, Windows gives the panel a new brush: the module notices
+(it listens for changes to the `Border`'s `Background`), restores the old
+brush and clears the new one.
+
+Start keeps its element tree while closed, so the glass is ready the moment
+Start opens, and changing the glass while Start is closed costs nothing
+visible.
+
+### When the Start host restarts
+
+Windows can end `StartMenuExperienceHost.exe` and start a new one (it does
+so about 2 seconds later). There is no broadcast for this as there is for the
+taskbar, so the controller holds a handle to the host and waits on it with a
+thread-pool wait, which costs nothing until the process ends. Then it reads
+the exit code for the crash guard and loads the module into the new host,
+retrying every 2 seconds, up to 15 times, while it starts.
+
 ## Safety rules
 
 Code inside Explorer can take the taskbar down, so the module follows these
@@ -156,6 +229,10 @@ glass off:
 - it is forgotten by itself when Windows or Lumen Glass is updated, since the
   update may have fixed the problem.
 
+Start has a guard of its own, counted the same way when its host ends: two
+Start crashes turn only the Start glass off, and the menu then offers **Turn
+Start glass back on**. The two guards are separate sections of `safety.ini`.
+
 The rules are in [`src/core/crash_guard.cpp`](../src/core/crash_guard.cpp)
 and are unit tested; `tests/live/crash_guard.ps1` checks them against real
 Explorer exits.
@@ -168,22 +245,28 @@ same before and after.
 
 ## Finding element names on a new Windows build
 
-Windows updates can rename taskbar elements. To see the current names:
+Windows updates can rename taskbar and Start elements. To see the current
+names:
 
 ```powershell
 lumen-glass.exe --dump-taskbar
+lumen-glass.exe --dump-start
 ```
 
-This writes the whole tree to `%TEMP%\LumenGlass\taskbar-tree.txt`, one
-element per line: handle, parent handle, child index, number of children,
-type and name. Please attach this file to bug reports about the taskbar.
+These write the whole tree to `%TEMP%\LumenGlass\taskbar-tree.txt` or
+`start-tree.txt`, one element per line: handle, parent handle, child index,
+number of children, type and name, then what paints it (brush class and
+colour, acrylic tint values, corner radius, opacity and size). Please attach
+the file to bug reports about that surface.
 
 ## Development notes
 
 - Once Explorer has loaded `lumen-explorer.dll`, Windows locks the file until
   Explorer restarts. To try a new build of the module, restart Explorer
-  (Task Manager → *Windows Explorer* → *Restart*). Run test builds from a copy
-  of the files so the build folder is not locked.
+  (Task Manager → *Windows Explorer* → *Restart*). For Start, end
+  `StartMenuExperienceHost.exe` in Task Manager's *Details* page; Windows
+  starts a new one. Run test builds from a copy of the files so the build
+  folder is not locked.
 - A module from another protocol version is never sent commands; the tray
   tooltip asks you to restart Explorer instead.
 - `tests/live/explorer_live.cpp` stress-tests the module against the real
