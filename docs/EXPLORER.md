@@ -61,6 +61,14 @@ The taskbar is restored when:
   module watches the controller's process with a thread-pool wait, which
   costs nothing until it fires.
 
+### When Explorer restarts
+
+A new Explorer starts without the module. Windows tells every program that
+the taskbar was created again, and the controller then loads the module into
+the new Explorer. If the taskbar is not ready yet, it retries every 2 seconds,
+up to 15 times. In testing, the taskbar was see-through again about 2
+seconds after each restart.
+
 ## Safety rules
 
 Code inside Explorer can take the taskbar down, so the module follows these
@@ -98,4 +106,8 @@ type and name. Please attach this file to bug reports about the taskbar.
 - A module from another protocol version is never sent commands; the tray
   tooltip asks you to restart Explorer instead.
 - `tests/live/explorer_live.cpp` stress-tests the module against the real
-  taskbar. See [TESTING.md](TESTING.md#live-test-of-the-explorer-module).
+  taskbar, and `tests/live/explorer_restart.ps1` checks recovery after
+  Explorer restarts. See [TESTING.md](TESTING.md#live-tests-of-the-explorer-module).
+- The module reports how many taskbars it has made see-through
+  (`kAppliedMessage`), so tests can check a change really happened without
+  reading the screen.

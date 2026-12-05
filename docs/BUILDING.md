@@ -55,6 +55,10 @@ ctest --test-dir build -C Release --output-on-failure
 - **Strange crashes after switching branches.** Rebuild from clean with
   `cmake --build --preset release --clean-first`. CI always builds from an
   empty folder.
+- **Changes to a header are ignored.** MSBuild cannot track header changes
+  when the build folder is under `%TEMP%` (it warns about this), so files
+  that include the header are not rebuilt and the program can crash in odd
+  places. Keep the build folder outside `%TEMP%`, or use `--clean-first`.
 - **`AddressSanitizer runtime not found`.** Your Visual Studio install lacks
   the sanitizer. Add *C++ AddressSanitizer* in the Visual Studio Installer.
 

@@ -13,6 +13,7 @@
 ## Checklist
 
 - [ ] The project builds and `ctest` passes.
+- [ ] If `src/explorer` or `src/controller/explorer_link.*` changed: both live tests pass (`docs/TESTING.md`).
 - [ ] `CHANGELOG.md` has an entry under `[Unreleased]` (for user-visible changes).
 - [ ] Documentation in `docs/` is updated (if behaviour or configuration changed).
 - [ ] No work runs while nothing on screen is changing (no new timers or polling).

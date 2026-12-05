@@ -3,8 +3,25 @@
 Liquid-glass style transparency for the whole Windows 11 desktop: the taskbar,
 the Start menu, system flyouts and app windows.
 
-> **Status: pre-alpha.** No release yet. The design is being built in the open;
-> see the [roadmap](docs/ROADMAP.md).
+> **Status: preview.** The taskbar part works: its background turns
+> see-through. The full glass effect, Start, flyouts and app windows are
+> still being built; see the [roadmap](docs/ROADMAP.md).
+
+## Try it
+
+1. Get a build: a release from the
+   [Releases page](https://github.com/rajeeell/lumen-glass/releases) once
+   there is one, or the *Artifacts* of any
+   [CI run](https://github.com/rajeeell/lumen-glass/actions/workflows/ci.yml),
+   or [build it yourself](docs/BUILDING.md).
+2. Keep `lumen-glass.exe` and `lumen-explorer.dll` together in one folder and
+   run `lumen-glass.exe`. A tray icon appears and the taskbar turns
+   see-through.
+3. Right-click the tray icon and choose **Quit** to turn it off. The taskbar
+   goes back to exactly how Windows draws it.
+
+No installer and no administrator rights are needed. The program is not
+code-signed yet, so Windows SmartScreen may warn about an unknown publisher.
 
 ## What it does
 
@@ -35,7 +52,8 @@ No tool can change how an app draws its own content.
 ## Requirements
 
 - Windows 11
-- Administrator rights (needed to load the glass renderer into `dwm.exe`)
+- For the glass renderer, when it arrives: administrator rights, to load it
+  into `dwm.exe`. The see-through taskbar needs none.
 
 > **Heads-up:** Lumen Glass modifies running Windows processes. Windows updates
 > can change their internals; Lumen Glass checks the build before hooking and
@@ -47,6 +65,7 @@ No tool can change how an app draws its own content.
 - [Configuration](docs/CONFIGURATION.md)
 - [Testing](docs/TESTING.md)
 - [Explorer module](docs/EXPLORER.md)
+- [Releasing](docs/RELEASING.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Changelog](CHANGELOG.md)
