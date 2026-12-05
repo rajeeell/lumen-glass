@@ -21,6 +21,7 @@
 #include "controller/settings_store.h"
 #include "controller/startup_entry.h"
 #include "controller/tray_icon.h"
+#include "core/crash_guard.h"
 #include "core/options.h"
 #include "resource.h"
 #include "version.h"
@@ -56,6 +57,7 @@ enum MenuCommand : UINT {
     kMenuAbout,
     kMenuQuit,
     kMenuStartWithWindows,
+    kMenuRetryTaskbar,
 };
 
 // Exit codes, also documented in docs/TESTING.md.
@@ -85,6 +87,34 @@ void Report(const std::wstring& text, bool isError) {
         FreeConsole();
     }
     MessageBoxW(nullptr, text.c_str(), kProductName, MB_OK | (isError ? MB_ICONERROR : MB_ICONINFORMATION));
+}
+
+// The Windows build, such as "26300.7019", or empty if it cannot be read.
+std::wstring WindowsBuild() {
+    constexpr wchar_t kKey[] = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+    wchar_t build[32]{};
+    DWORD size = sizeof(build);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, kKey, L"CurrentBuild", RRF_RT_REG_SZ, nullptr, build, &size) !=
+        ERROR_SUCCESS) {
+        return {};
+    }
+    DWORD revision = 0;
+    size = sizeof(revision);
+    std::wstring text = build;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, kKey, L"UBR", RRF_RT_REG_DWORD, nullptr, &revision, &size) ==
+        ERROR_SUCCESS) {
+        text += L"." + std::to_wstring(revision);
+    }
+    return text;
+}
+
+// Seconds since 1970, from the system clock.
+long long NowSeconds() {
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    const unsigned long long ticks =
+        (static_cast<unsigned long long>(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+    return static_cast<long long>(ticks / 10000000ULL) - 11644473600LL;
 }
 
 // Whether the taskbar uses the light theme (Settings > Personalization >
@@ -122,6 +152,7 @@ class Controller {
         taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
         exerciseMessage_ = RegisterWindowMessageW(kExerciseMessage);
 
+        LoadCrashGuard();
         // Settings first, so the file exists by the time anyone can see our window.
         ReloadSettings();
 
@@ -168,6 +199,7 @@ class Controller {
         if (message == taskbarCreated_ && taskbarCreated_ != 0) {
             // Explorer (re)started: the old icon and the old module are gone.
             tray_.Show(hwnd_, Tooltip());
+            CheckExplorerExit();
             taskbarRetries_ = 0;
             ApplyTaskbar();
             return 0;
@@ -179,6 +211,8 @@ class Controller {
             tray_.ReloadImage();
             // Reads (never writes) the startup entry, so the soak test covers that code.
             StartupEntry(ExecutablePath(), std::wstring()).Enabled();
+            std::wstring guardText;
+            if (ReadTextFile(GuardPath(), guardText)) CrashGuardFromIni(IniDocument::Parse(guardText));
             return static_cast<LRESULT>(++exerciseCount_);
         }
 
@@ -245,11 +279,14 @@ class Controller {
     // times, two seconds apart. Nothing runs once it worked or gave up.
     void ApplyTaskbar() {
         if (!explorer_ || !hwnd_) return;
-        if (settings_.enabled && settings_.taskbar) {
+        // The crash guard keeps the module out of Explorer once it turned off.
+        if (settings_.enabled && settings_.taskbar && !guard_.off) {
             const GlassLook look = LookFromSettings(settings_, lightTheme_);
             taskbarResult_ = explorer_->Apply(true, &look);
+            if (taskbarResult_ == ExplorerLink::Result::Ok) WatchExplorer();
         } else {
             explorer_->Restore();
+            watchedExplorer_.Reset(); // an idle module is not watched
             taskbarResult_ = ExplorerLink::Result::Ok;
         }
         const bool transient = taskbarResult_ == ExplorerLink::Result::NoTaskbar ||
@@ -273,6 +310,9 @@ class Controller {
             break;
         }
         if (!settings_.enabled) return text + L"Off (turned off in settings)";
+        if (explorer_ && settings_.taskbar && guard_.off) {
+            return text + L"Taskbar glass off: Explorer crashed twice";
+        }
         if (explorer_ && settings_.taskbar && taskbarResult_ != ExplorerLink::Result::Ok) {
             return text + L"Taskbar: " + ExplorerLink::Describe(taskbarResult_);
         }
@@ -284,6 +324,10 @@ class Controller {
         if (!menu) return nullptr;
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Lumen Glass " LUMEN_VERSION_WSTRING);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        if (explorer_ && guard_.off) {
+            AppendMenuW(menu, MF_STRING, kMenuRetryTaskbar, L"Turn taskbar glass back on");
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
         AppendMenuW(menu, MF_STRING, kMenuOpenSettings, L"Open settings file");
         AppendMenuW(menu, MF_STRING, kMenuReload, L"Reload settings");
         if (startup_) {
@@ -327,7 +371,62 @@ class Controller {
         case kMenuStartWithWindows:
             ToggleStartWithWindows();
             break;
+        case kMenuRetryTaskbar:
+            RetryTaskbar();
+            break;
         }
+    }
+
+    // --- Crash guard (core/crash_guard) -----------------------------------
+
+    std::wstring GuardPath() const { return store_.Directory() + L"\\safety.ini"; }
+
+    void LoadCrashGuard() {
+        std::wstring text;
+        guard_ = ReadTextFile(GuardPath(), text) ? CrashGuardFromIni(IniDocument::Parse(text)) : CrashGuard{};
+        if (ForgetAfterUpdate(guard_, WindowsBuild(), LUMEN_VERSION_WSTRING)) SaveCrashGuard();
+    }
+
+    void SaveCrashGuard() const {
+        WriteTextFileAtomically(GuardPath(), CrashGuardToIni(guard_)); // on failure it lasts this session
+    }
+
+    // Keeps a handle to the Explorer the module runs in, to read how it ended.
+    // Nothing waits on it: it is checked when the taskbar comes back.
+    void WatchExplorer() {
+        HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr);
+        DWORD pid = 0;
+        if (tray) GetWindowThreadProcessId(tray, &pid);
+        if (!pid || (watchedExplorer_ && pid == watchedPid_)) return;
+        watchedExplorer_.Reset(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+        watchedPid_ = watchedExplorer_ ? pid : 0;
+    }
+
+    // The taskbar was created again. If the Explorer that had the module has
+    // ended, counts a crash; two close together turn the taskbar glass off.
+    void CheckExplorerExit() {
+        if (!watchedExplorer_ || WaitForSingleObject(watchedExplorer_.Get(), 0) != WAIT_OBJECT_0) return;
+        DWORD exitCode = 0;
+        const bool known = GetExitCodeProcess(watchedExplorer_.Get(), &exitCode) != FALSE;
+        watchedExplorer_.Reset();
+        watchedPid_ = 0;
+        if (!known) return;
+        const ExitVerdict verdict = RecordExplorerExit(guard_, exitCode, NowSeconds(), WindowsBuild(),
+                                                       LUMEN_VERSION_WSTRING);
+        if (verdict == ExitVerdict::Ignored) return;
+        SaveCrashGuard();
+        if (verdict == ExitVerdict::TurnedOff) {
+            tray_.Notify(L"Taskbar glass turned off",
+                         L"Explorer stopped unexpectedly twice while Lumen Glass was running, so the taskbar "
+                         L"is back to normal. To try again, choose \"Turn taskbar glass back on\" in the menu.");
+        }
+    }
+
+    void RetryTaskbar() {
+        guard_ = CrashGuard{};
+        SaveCrashGuard();
+        taskbarRetries_ = 0;
+        ApplyTaskbar();
     }
 
     void ToggleStartWithWindows() {
@@ -377,6 +476,9 @@ class Controller {
     ExplorerLink::Result taskbarResult_ = ExplorerLink::Result::Ok;
     int taskbarRetries_ = 0;
     bool lightTheme_ = TaskbarUsesLightTheme();
+    CrashGuard guard_;
+    UniqueHandle watchedExplorer_; // the Explorer the module was loaded into
+    DWORD watchedPid_ = 0;
 };
 
 int Run(HINSTANCE instance) {

@@ -9,11 +9,12 @@ A release is final only when all of these pass on the commit you tag:
 
 1. CI is green: Release, Debug and AddressSanitizer builds with the unit and
    soak tests.
-2. Both live tests pass on a real desktop, with the PC unlocked
+2. The live tests pass on a real desktop, with the PC unlocked
    (see [TESTING.md](TESTING.md#live-tests-of-the-explorer-module)):
    - `lumen_explorer_live.exe --cycles 1000` from a Release build, without
      touching the PC (INCONCLUSIVE means: run it again);
-   - `tests\live\explorer_restart.ps1` with a Debug build.
+   - `tests\live\explorer_restart.ps1`, `tests\live\crash_guard.ps1` and
+     `tests\live\start_with_windows.ps1` with a Debug build.
 3. You have used the build yourself for a while: the taskbar turns
    to glass in light and dark mode, quitting restores it, and nothing else
    on the desktop changed.

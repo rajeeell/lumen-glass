@@ -86,6 +86,44 @@ bool SettingsStore::WriteDefaultFile() const {
     return ok;
 }
 
+bool ReadTextFile(const std::wstring& path, std::wstring& text) {
+    std::vector<uint8_t> bytes;
+    if (ReadWholeFile(path, bytes) != ReadStatus::Ok) return false;
+    text = DecodeTextFile(bytes);
+    return true;
+}
+
+bool WriteTextFileAtomically(const std::wstring& path, const std::wstring& text) {
+    const size_t slash = path.find_last_of(L'\\');
+    if (slash != std::wstring::npos) {
+        const std::wstring directory = path.substr(0, slash);
+        const int created = SHCreateDirectoryExW(nullptr, directory.c_str(), nullptr);
+        if (created != ERROR_SUCCESS && created != ERROR_ALREADY_EXISTS && created != ERROR_FILE_EXISTS) {
+            return false;
+        }
+    }
+    const std::wstring temporary = path + L".tmp";
+    const std::string utf8 = WideToUtf8(text);
+    {
+        UniqueHandle file(CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr));
+        if (!file) return false;
+        DWORD written = 0;
+        const bool ok = WriteFile(file.Get(), utf8.data(), static_cast<DWORD>(utf8.size()), &written, nullptr) &&
+                        written == utf8.size() && FlushFileBuffers(file.Get());
+        if (!ok) {
+            file.Reset();
+            DeleteFileW(temporary.c_str());
+            return false;
+        }
+    }
+    if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(temporary.c_str());
+        return false;
+    }
+    return true;
+}
+
 std::wstring DefaultConfigDirectory() {
     PWSTR appData = nullptr;
     std::wstring result;

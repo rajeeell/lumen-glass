@@ -15,8 +15,10 @@ feedback; open an issue to discuss anything here.
 - [ ] Glass renderer in DWM: edge refraction (bending what is behind the
       glass edge), which composition inside Explorer cannot do
 - [x] Recovery when Explorer restarts
-- [ ] Safety: Windows build check, automatic unhook on failure, clean recovery
-      when DWM restarts
+- [x] Safety: crash guard that turns the taskbar glass off if Explorer keeps
+      crashing; the glass survives graphics resets
+- [ ] Safety for the DWM renderer: Windows build check, automatic unhook on
+      failure, recovery when DWM restarts
 - [x] Release packaging: zip on GitHub Releases, built from a tag by CI
 - [ ] Code signing
 
