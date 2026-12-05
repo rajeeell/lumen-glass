@@ -40,7 +40,7 @@ Refraction=14
 | `General` | `Enabled` | on/off | `1` | Master switch. `0` turns every effect off. |
 | `Surfaces` | `Taskbar` | on/off | `1` | Glass on the taskbar ([how](EXPLORER.md)) |
 | `Surfaces` | `Start` | on/off | `1` | Glass on the Start menu and its side panel ([how](EXPLORER.md#the-start-menu)). Start is tinted a little more than the taskbar, for its small text |
-| `Surfaces` | `Flyouts` | on/off | `1` | Glass on quick settings, the notification center and context menus |
+| `Surfaces` | `Flyouts` | on/off | `1` | Glass on quick settings, the notification center and pop-up notifications (context menus later) |
 | `Surfaces` | `Windows` | on/off | `1` | Glass on app title bars and frames |
 | `Glass` | `Blur` | 0 to 30 | `8` | How frosted the glass is (the blur's standard deviation, in DIPs). `0` is clear glass |
 | `Glass` | `Tint` | 0 to 100 | `20` | How much the glass darkens what is behind it (lightens it in the light theme), so icons and text stay readable |
@@ -88,26 +88,27 @@ where you can turn it off too.
 
 Lumen Glass also writes `safety.ini` in the same folder: the state of its
 crash guard, which turns the taskbar glass off if Explorer crashes twice in
-15 minutes while it runs, and the Start glass off if Start's process does
-([details](EXPLORER.md#the-crash-guard)). The `[Explorer]` section is the
-taskbar's, `[Start]` is Start's. It is not a settings file. To turn the glass
-back on, choose **Turn taskbar glass back on** or **Turn Start glass back
-on** in the tray menu, or delete the file and restart Lumen Glass.
+15 minutes while it runs, and likewise the glass of Start, quick settings or
+the notification center if their process does
+([details](EXPLORER.md#the-crash-guard)). Its sections are `[Explorer]` (the
+taskbar), `[Start]`, `[QuickSettings]` and `[Notifications]`. It is not a
+settings file. To turn the glass back on, choose **Turn taskbar glass back
+on** (or Start, quick settings, notification) in the tray menu, or delete the
+file and restart Lumen Glass.
 
 ## Command line
 
 ```
 lumen-glass [--config-dir <folder>] [--instance <name>] [--no-explorer]
-lumen-glass --dump-taskbar | --dump-start
+lumen-glass --dump-<part>
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--config-dir <folder>` | Read `settings.ini` from another folder, for example for a portable copy |
 | `--instance <name>` | Run a separate copy beside the normal one. Used by the tests. 1 to 32 letters, digits, `.`, `-` or `_` |
-| `--no-explorer` | Leave the taskbar and Start alone. Used by the tests |
-| `--dump-taskbar` | Write the taskbar's element tree to `%TEMP%\LumenGlass\taskbar-tree.txt` and exit. Useful for bug reports |
-| `--dump-start` | Write the Start menu's element tree to `%TEMP%\LumenGlass\start-tree.txt` and exit |
+| `--no-explorer` | Leave the shell alone. Used by the tests |
+| `--dump-<part>` | Write the element tree of one part of the shell to `%TEMP%\LumenGlass\<part>-tree.txt` and exit. Parts: `taskbar`, `start`, `quick-settings`, `notifications`. Useful for bug reports; see [EXPLORER.md](EXPLORER.md#finding-element-names-on-a-new-windows-build) |
 | `--help` | Show the options |
 
 Only one copy runs per instance name. Starting a second one does nothing

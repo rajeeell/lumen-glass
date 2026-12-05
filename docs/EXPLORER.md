@@ -1,11 +1,21 @@
 # The Explorer module
 
-`lumen-explorer.dll` gives the Windows 11 taskbar and Start menu their glass.
-It runs inside the shell process that draws each one: `explorer.exe` for the
-taskbar, `StartMenuExperienceHost.exe` for Start. This page explains how it
-gets there, what it changes, and how it stays safe. The Start menu has its
-own section, [The Start menu](#the-start-menu); everything else applies to
-both.
+`lumen-explorer.dll` gives the Windows 11 taskbar, Start menu, quick settings
+and notification center their glass. It runs inside the shell process that
+draws each one:
+
+| Surface | Process |
+| --- | --- |
+| Taskbar | `explorer.exe` |
+| Start | `StartMenuExperienceHost.exe` |
+| Quick settings (Win+A) | `ShellHost.exe` |
+| Notification center and calendar (Win+N), pop-up notifications | `ShellExperienceHost.exe` |
+
+This page explains how it gets there, what it changes, and how it stays safe.
+Start and the flyouts have their own sections,
+[The Start menu](#the-start-menu) and
+[Quick settings and notifications](#quick-settings-and-notifications);
+everything else applies to all of them.
 
 ## How it gets into Explorer
 
@@ -23,6 +33,14 @@ Once loaded, the module is told about every element of the taskbar as it is
 created or removed. It creates a hidden message-only window
 (`LumenGlass.ExplorerModule`); the controller talks to it through that
 window. The messages are listed in [`src/explorer/protocol.h`](../src/explorer/protocol.h).
+
+Everything the controller needs to say is *posted*, never sent: one message
+turns the glass on, with its whole look packed into 32 bits, or off. Windows
+suspends some shell processes while their surface is closed (see
+[below](#suspended-while-closed)); a sent message fails on a suspended
+process, while a posted one waits until it resumes. The window's title,
+`LumenGlass protocol 5`, says which protocol the module speaks, and reading
+another process's window title asks nothing of that process.
 
 ## What it changes
 
@@ -70,8 +88,10 @@ Bottom to top:
 | Rim | A one-pixel bright line along the top edge, exactly one physical pixel at any display scale |
 
 `Highlight` scales the sheen, glow and rim together. The look (blur, tint,
-highlight and light or dark mode) reaches the module in a `WM_COPYDATA`
-message (`LookData` in [`protocol.h`](../src/explorer/protocol.h)).
+highlight and light or dark mode) reaches the module packed into the
+message that turns the glass on (`PackGlassRequest` in
+[`glass_look.h`](../src/core/glass_look.h)): blur to 0.1, tint and highlight
+to 0.1%. The module checks every value again after unpacking.
 
 Every object is made once and kept. Attaching a child visual costs Explorer
 memory each time, and so do new sprites and brushes, so:
@@ -191,6 +211,62 @@ thread-pool wait, which costs nothing until the process ends. Then it reads
 the exit code for the crash guard and loads the module into the new host,
 retrying every 2 seconds, up to 15 times, while it starts.
 
+## Quick settings and notifications
+
+The flyouts get the same panel glass as Start, with Windows' acrylic kept and
+its tint turned off. Their backgrounds (build 26300):
+
+| Flyout | Root element | Background |
+| --- | --- | --- |
+| Quick settings | `ControlCenter.ControlCenterPage` | `Grid ControlCenterRegion` (the toggles) and `Grid MediaTransportControlsRegion` (the media card) |
+| Notification center | `ActionCenter.NotificationCenterPage` | `Grid NotificationCenterGrid` and `Grid CalendarCenterGrid` |
+| Pop-up notifications | `ActionCenter.ToastCenterPage` | `Border ToastBackgroundBorder` |
+
+### A layer under the content
+
+Unlike Start's `AcrylicBorder`, most of these backgrounds are `Grid`s that
+also hold the flyout's content. XAML draws a child visual *above* the
+element's own children, so glass given to the `Grid` would cover the
+toggles. Instead the module puts an empty `Border` of its own into the `Grid`
+as its first child: spanning every row and column, stretched over the
+`Grid`'s padding, at the lowest z-index, not clickable, and hidden from
+screen readers. The glass is that `Border`'s child visual, so it sits under
+everything Windows put in the `Grid`.
+
+The layer is put in once. When the glass turns off it is collapsed (it then
+takes no space and draws nothing) rather than taken out: XAML keeps a little
+memory each time an element joins the tree, which added up to about 1.5 MB
+per 1000 on and off cycles in testing. It is taken out when the panel goes
+away or the glass cannot be shown.
+
+A background with no children (pop-up notifications' `Border`) gets the glass
+directly, as in Start.
+
+Quick settings builds its elements the first time it is opened after its
+host starts, so before that there is nothing to change; the glass appears
+from that first opening on.
+
+### Suspended while closed
+
+`ShellExperienceHost.exe` is a packaged, sandboxed (AppContainer) process,
+and Windows suspends it while the notification center is closed. This has
+three effects:
+
+- **Loading.** A sandboxed process can only load a DLL its group, *ALL
+  APPLICATION PACKAGES*, may read. Before the first load, the controller
+  grants that group read and execute on `lumen-explorer.dll`, and lets it
+  wait on the controller's process (so the module can restore the flyout if
+  the controller is killed). Nothing else is changed.
+- **Talking.** The controller posts its requests (see
+  [How it gets into Explorer](#how-it-gets-into-explorer)); they are carried
+  out when the process resumes, before the flyout is shown.
+- **Reaching it at all.** A suspended process cannot load the module. If the
+  notification glass is wanted but could not be loaded, the controller
+  watches which window comes to the front (a WinEvent hook, which runs only
+  when the foreground changes). When the notification center opens, its
+  host is awake, and the controller loads the module then. The hook is
+  removed as soon as the module answers or the glass is no longer wanted.
+
 ## Safety rules
 
 Code inside Explorer can take the taskbar down, so the module follows these
@@ -229,9 +305,11 @@ glass off:
 - it is forgotten by itself when Windows or Lumen Glass is updated, since the
   update may have fixed the problem.
 
-Start has a guard of its own, counted the same way when its host ends: two
-Start crashes turn only the Start glass off, and the menu then offers **Turn
-Start glass back on**. The two guards are separate sections of `safety.ini`.
+Start, quick settings and the notification center each have a guard of their
+own, counted the same way when their host ends: two Start crashes turn only
+the Start glass off, and the menu then offers **Turn Start glass back on**;
+likewise for each flyout. Each guard is a section of `safety.ini`
+(`Explorer`, `Start`, `QuickSettings`, `Notifications`).
 
 The rules are in [`src/core/crash_guard.cpp`](../src/core/crash_guard.cpp)
 and are unit tested; `tests/live/crash_guard.ps1` checks them against real
@@ -251,13 +329,19 @@ names:
 ```powershell
 lumen-glass.exe --dump-taskbar
 lumen-glass.exe --dump-start
+lumen-glass.exe --dump-quick-settings
+lumen-glass.exe --dump-notifications
 ```
 
-These write the whole tree to `%TEMP%\LumenGlass\taskbar-tree.txt` or
-`start-tree.txt`, one element per line: handle, parent handle, child index,
-number of children, type and name, then what paints it (brush class and
-colour, acrylic tint values, corner radius, opacity and size). Please attach
-the file to bug reports about that surface.
+These write the whole tree to `%TEMP%\LumenGlass\<part>-tree.txt` (for
+example `start-tree.txt`), one element per line: handle, parent handle, child
+index, number of children, type and name, then what paints it (brush class
+and colour, acrylic tint values, corner radius, border, padding, opacity and
+size). Open the flyout once before dumping it, so its elements exist. The
+notification host is sandboxed, so its file goes to that app's own
+temporary folder,
+`%LOCALAPPDATA%\Packages\Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy\AC\Temp\LumenGlass`.
+Please attach the file to bug reports about that surface.
 
 ## Development notes
 
@@ -267,8 +351,10 @@ the file to bug reports about that surface.
   `StartMenuExperienceHost.exe` in Task Manager's *Details* page; Windows
   starts a new one. Run test builds from a copy of the files so the build
   folder is not locked.
-- A module from another protocol version is never sent commands; the tray
-  tooltip asks you to restart Explorer instead.
+  For the flyouts, end `ShellHost.exe` or `ShellExperienceHost.exe` the same
+  way; Windows starts new ones.
+- A module from another protocol version (told by its window title) is never
+  sent commands; the tray tooltip asks you to restart Explorer instead.
 - `tests/live/explorer_live.cpp` stress-tests the module against the real
   taskbar, and `tests/live/explorer_restart.ps1` checks recovery after
   Explorer restarts. See [TESTING.md](TESTING.md#live-tests-of-the-explorer-module).

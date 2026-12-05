@@ -10,6 +10,14 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **Flyout glass:** quick settings (Win+A), the notification center and
+  calendar (Win+N) and pop-up notifications get the same glass as Start,
+  under their content, with Windows' outline kept. Turned on by the
+  `Flyouts` setting; restored exactly when you quit or turn it off, or by
+  the flyout itself if Lumen Glass is killed. Each flyout has its own crash
+  guard and **Turn … glass back on** menu item. `--dump-quick-settings` and
+  `--dump-notifications` write their element trees. See
+  [docs/EXPLORER.md](docs/EXPLORER.md#quick-settings-and-notifications).
 - **Start menu glass:** the Start menu and its side panel show the desktop
   through frosted, tinted glass with a bright rim, following light and dark
   mode. Windows' own outline stays. Turned on by the `Start` setting; restored
