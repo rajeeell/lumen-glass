@@ -24,30 +24,48 @@ target_compile_definitions(lumen_build_options INTERFACE
 target_compile_options(lumen_build_options INTERFACE
   $<$<COMPILE_LANGUAGE:CXX>:/W4 /WX /permissive- /utf-8 /Zc:__cplusplus /Zc:inline /Gy /Gw>)
 
+# Settings for code that runs inside explorer.exe: never sanitized, because
+# Explorer is not built with AddressSanitizer and cannot load its runtime.
+add_library(lumen_plain_options INTERFACE)
+target_link_libraries(lumen_plain_options INTERFACE lumen_build_options)
+target_compile_options(lumen_plain_options INTERFACE $<$<COMPILE_LANGUAGE:CXX>:/guard:cf>)
+target_link_options(lumen_plain_options INTERFACE /guard:cf /CETCOMPAT)
+
+# Settings for everything else: sanitized in the AddressSanitizer build.
+add_library(lumen_options INTERFACE)
 if(LUMEN_ASAN)
   # AddressSanitizer cannot be combined with run-time checks or incremental linking.
   foreach(flags CMAKE_CXX_FLAGS_DEBUG CMAKE_CXX_FLAGS_RELWITHDEBINFO)
     string(REPLACE "/RTC1" "" ${flags} "${${flags}}")
   endforeach()
-  target_compile_options(lumen_build_options INTERFACE $<$<COMPILE_LANGUAGE:CXX>:/fsanitize=address /Zi>)
-  target_link_options(lumen_build_options INTERFACE /INCREMENTAL:NO /DEBUG)
+  target_link_libraries(lumen_options INTERFACE lumen_build_options)
+  target_compile_options(lumen_options INTERFACE $<$<COMPILE_LANGUAGE:CXX>:/fsanitize=address /Zi>)
+  target_link_options(lumen_options INTERFACE /INCREMENTAL:NO /DEBUG)
 else()
-  target_compile_options(lumen_build_options INTERFACE $<$<COMPILE_LANGUAGE:CXX>:/guard:cf>)
-  target_link_options(lumen_build_options INTERFACE /guard:cf /CETCOMPAT)
+  target_link_libraries(lumen_options INTERFACE lumen_plain_options)
 endif()
 
 configure_file(src/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/version.h @ONLY)
 
 # Pure code with no Windows calls: unit tested.
-add_library(lumen_core STATIC
+set(lumen_core_sources
   src/core/geometry.cpp
   src/core/glass_look.cpp
   src/core/options.cpp
   src/core/settings.cpp
   src/core/taskbar_targets.cpp
   src/core/text.cpp)
+add_library(lumen_core STATIC ${lumen_core_sources})
 target_include_directories(lumen_core PUBLIC src)
-target_link_libraries(lumen_core PUBLIC lumen_build_options)
+target_link_libraries(lumen_core PUBLIC lumen_options)
+# The same code for the Explorer module, unsanitized in every build.
+if(LUMEN_ASAN)
+  add_library(lumen_core_plain STATIC ${lumen_core_sources})
+  target_include_directories(lumen_core_plain PUBLIC src)
+  target_link_libraries(lumen_core_plain PUBLIC lumen_plain_options)
+else()
+  add_library(lumen_core_plain ALIAS lumen_core)
+endif()
 
 # The controller: tray icon and settings.
 add_executable(lumen-glass WIN32
@@ -66,11 +84,11 @@ add_library(lumen-explorer SHARED
   src/explorer/module.cpp
   src/explorer/lumen-explorer.def)
 target_compile_options(lumen-explorer PRIVATE /bigobj)
-target_link_libraries(lumen-explorer PRIVATE lumen_core windowsapp dxguid)
+target_link_libraries(lumen-explorer PRIVATE lumen_core_plain windowsapp dxguid)
 # The controller loads it from its own folder.
 add_dependencies(lumen-glass lumen-explorer)
 
-set(lumen_executables lumen-glass lumen-explorer)
+set(lumen_executables lumen-glass)
 
 if(LUMEN_BUILD_TESTS)
   enable_testing()
