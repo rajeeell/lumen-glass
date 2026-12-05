@@ -49,10 +49,13 @@ TEST(InstanceNamesAreRestricted) {
 }
 
 TEST(ToolOptionsAreRead) {
-    CHECK(ParseCommandLine({L"--dump-taskbar"}).value.dumpTaskbar);
-    CHECK(ParseCommandLine({L"--dump-start"}).value.dumpStart);
-    CHECK(!ParseCommandLine({L"--dump-start"}).value.dumpTaskbar);
+    CHECK(ParseCommandLine({L"--dump-taskbar"}).value.dump == Surface::Taskbar);
+    CHECK(ParseCommandLine({L"--dump-start"}).value.dump == Surface::Start);
+    CHECK(ParseCommandLine({L"--dump-quick-settings"}).value.dump == Surface::QuickSettings);
+    CHECK(ParseCommandLine({L"--dump-notifications"}).value.dump == Surface::Notifications);
+    CHECK(!ParseCommandLine({L"--dump-flyouts"}).error.empty());
+    CHECK(!ParseCommandLine({L"--dump-"}).error.empty());
     CHECK(ParseCommandLine({L"--no-explorer"}).value.noExplorer);
     const auto r = ParseCommandLine({});
-    CHECK(!r.value.dumpTaskbar && !r.value.dumpStart && !r.value.noExplorer);
+    CHECK(!r.value.dump && !r.value.noExplorer);
 }

@@ -210,3 +210,44 @@ TEST(OutOfRangePanelLooksStillGiveSaneLayers) {
         }
     }
 }
+
+TEST(GlassRequestsSurviveTheMessage) {
+    GlassRequest request;
+    request.enabled = true;
+    request.look.blur = 12.3f;
+    request.look.tint = 0.456f;
+    request.look.highlight = 0.789f;
+    request.look.lightTheme = true;
+    const GlassRequest back = UnpackGlassRequest(PackGlassRequest(request));
+    CHECK(back.enabled && back.look.lightTheme);
+    CHECK(std::fabs(back.look.blur - 12.3f) < 0.051f);
+    CHECK(std::fabs(back.look.tint - 0.456f) < 0.0006f);
+    CHECK(std::fabs(back.look.highlight - 0.789f) < 0.0006f);
+
+    // Off, dark, and every value at the ends of its range.
+    GlassRequest ends;
+    ends.look.blur = 30.0f;
+    ends.look.tint = 1.0f;
+    ends.look.highlight = 0.0f;
+    CHECK(UnpackGlassRequest(PackGlassRequest(ends)) == ends);
+    ends.look.blur = 0.0f;
+    ends.look.tint = 0.0f;
+    ends.look.highlight = 1.0f;
+    CHECK(UnpackGlassRequest(PackGlassRequest(ends)) == ends);
+    CHECK(UnpackGlassRequest(PackGlassRequest(GlassRequest{})) == GlassRequest{});
+}
+
+TEST(GlassRequestsAreSanitized) {
+    // Out-of-range values are limited before packing...
+    GlassRequest wild;
+    wild.look.blur = 1000.0f;
+    wild.look.tint = -5.0f;
+    wild.look.highlight = std::numeric_limits<float>::quiet_NaN();
+    const GlassRequest back = UnpackGlassRequest(PackGlassRequest(wild));
+    CHECK(back.look == Sanitize(wild.look)); // blur 30, tint 0, highlight back to its default
+    // ...and any 32 bits from another process unpack to a valid look.
+    for (uint32_t bits : {0xFFFFFFFFu, 0x7FFFFFFFu, 0x1FFu, 0x12345678u}) {
+        const GlassLook look = UnpackGlassRequest(bits).look;
+        CHECK(look == Sanitize(look));
+    }
+}

@@ -49,6 +49,7 @@ constexpr wchar_t kExerciseMessage[] = L"LumenGlass.Exercise";
 
 constexpr UINT kTrayCallback = WM_APP + 1;
 constexpr UINT kHostEnded = WM_APP + 2; // wParam: the surface whose host process ended
+constexpr UINT kForegroundChanged = WM_APP + 3; // wParam: the process id of the new foreground window
 constexpr UINT_PTR kRetryTimerBase = 1; // one retry timer per surface: base + surface
 constexpr int kMaxRetries = 15;
 constexpr wchar_t kExplorerModuleFile[] = L"lumen-explorer.dll";
@@ -59,8 +60,10 @@ enum MenuCommand : UINT {
     kMenuAbout,
     kMenuQuit,
     kMenuStartWithWindows,
-    kMenuRetryTaskbar,
-    kMenuRetryStart,
+    // "Turn ... glass back on", one per surface: kMenuRetryFirst + the
+    // surface's index (6 is the taskbar, which tests rely on).
+    kMenuRetryFirst,
+    kMenuRetryEnd = kMenuRetryFirst + kSurfaceCount,
 };
 
 // Exit codes, also documented in docs/TESTING.md.
@@ -133,8 +136,76 @@ bool ShellUsesLightTheme() {
     return value != 0;
 }
 
-// How the user sees each surface named.
-const wchar_t* SurfaceTitle(Surface surface) { return surface == Surface::Taskbar ? L"Taskbar" : L"Start"; }
+// How the user sees each surface named, at the start of a sentence and in
+// the middle of one.
+const wchar_t* SurfaceTitle(Surface surface) {
+    switch (surface) {
+    case Surface::Taskbar:
+        return L"Taskbar";
+    case Surface::Start:
+        return L"Start";
+    case Surface::QuickSettings:
+        return L"Quick settings";
+    case Surface::Notifications:
+        return L"Notification";
+    }
+    return L"";
+}
+
+const wchar_t* SurfaceInSentence(Surface surface) {
+    switch (surface) {
+    case Surface::Taskbar:
+        return L"taskbar";
+    case Surface::Start:
+        return L"Start";
+    case Surface::QuickSettings:
+        return L"quick settings";
+    case Surface::Notifications:
+        return L"notification";
+    }
+    return L"";
+}
+
+// What ended unexpectedly when a surface's host crashed.
+const wchar_t* HostInSentence(Surface surface) {
+    switch (surface) {
+    case Surface::Taskbar:
+        return L"Explorer";
+    case Surface::Start:
+        return L"The Start menu";
+    case Surface::QuickSettings:
+        return L"Quick settings";
+    case Surface::Notifications:
+        return L"The notification center";
+    }
+    return L"";
+}
+
+std::wstring RetryLabel(Surface surface) {
+    return std::wstring(L"Turn ") + SurfaceInSentence(surface) + L" glass back on";
+}
+
+// Where OnForeground reports to. There is one controller window per process.
+HWND g_foregroundNotify = nullptr;
+
+// WinEvent callback, on our thread, while the foreground hook is installed.
+void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) {
+    if (object != OBJID_WINDOW || !window || !g_foregroundNotify) return;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    if (pid) PostMessageW(g_foregroundNotify, kForegroundChanged, pid, 0);
+}
+
+// Whether a process runs the executable with this file name.
+bool ProcessHasExecutable(DWORD pid, const wchar_t* executable) {
+    UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    if (!process) return false;
+    wchar_t path[MAX_PATH] = {};
+    DWORD size = static_cast<DWORD>(std::size(path));
+    if (!QueryFullProcessImageNameW(process.Get(), 0, path, &size)) return false;
+    const wchar_t* slash = std::wcsrchr(path, L'\\');
+    return CompareStringOrdinal(slash ? slash + 1 : path, -1, executable, -1, TRUE) == CSTR_EQUAL;
+}
 
 // One surface that gets glass: its link to the module, retries and crash guard.
 struct SurfaceState {
@@ -168,6 +239,7 @@ class Controller {
 
     ~Controller() {
         for (SurfaceState& state : surfaces_) StopWatching(state);
+        StopForegroundHook();
         if (hwnd_) DestroyWindow(hwnd_);
         if (classRegistered_) UnregisterClassW(kWindowClass, instance_);
     }
@@ -284,6 +356,18 @@ class Controller {
                 Apply(state); // the new host may still be starting: retried
             }
             return 0;
+        case kForegroundChanged:
+            // A window came to the front while a sandboxed surface was out of
+            // reach. If it is that surface's host, the surface just opened
+            // and its host is awake: try again now.
+            for (SurfaceState& state : surfaces_) {
+                if (!NeedsForegroundHook(state)) continue;
+                if (!ProcessHasExecutable(static_cast<DWORD>(wParam), HostExecutable(state.surface))) continue;
+                KillTimer(hwnd_, RetryTimer(state));
+                state.retries = 0;
+                Apply(state);
+            }
+            return 0;
         case WM_COMMAND:
             // The menu runs its commands directly; this lets tests run them too.
             if (HIWORD(wParam) == 0 && lParam == 0) RunCommand(LOWORD(wParam));
@@ -303,6 +387,7 @@ class Controller {
                 StopWatching(state);
                 if (state.link) state.link->Restore(); // leave the shell as Windows draws it
             }
+            StopForegroundHook();
             tray_.Hide();
             PostQuitMessage(kExitOk);
             return 0;
@@ -323,7 +408,16 @@ class Controller {
     }
 
     bool SurfaceSetting(Surface surface) const {
-        return surface == Surface::Taskbar ? settings_.taskbar : settings_.start;
+        switch (surface) {
+        case Surface::Taskbar:
+            return settings_.taskbar;
+        case Surface::Start:
+            return settings_.start;
+        case Surface::QuickSettings:
+        case Surface::Notifications:
+            return settings_.flyouts;
+        }
+        return false;
     }
 
     // The crash guard keeps the module out of a surface once it turned off.
@@ -359,7 +453,36 @@ class Controller {
             ++state.retries;
             SetTimer(hwnd_, RetryTimer(state), 2000, nullptr);
         }
+        UpdateForegroundHook();
         tray_.SetTooltip(Tooltip());
+    }
+
+    // Windows suspends a sandboxed host (the notification center's) while
+    // its surface is closed, and a suspended host cannot take the module.
+    bool NeedsForegroundHook(const SurfaceState& state) const {
+        return state.link && HostIsSandboxed(state.surface) && Wanted(state) &&
+               state.result != ExplorerLink::Result::Ok;
+    }
+
+    // While such a surface is wanted but out of reach, watch which window
+    // comes to the front (see kForegroundChanged). Costs nothing otherwise:
+    // the hook exists only then.
+    void UpdateForegroundHook() {
+        bool needed = false;
+        for (const SurfaceState& state : surfaces_) needed = needed || NeedsForegroundHook(state);
+        if (needed && !foregroundHook_ && hwnd_) {
+            g_foregroundNotify = hwnd_;
+            foregroundHook_ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+                                              &OnForeground, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        } else if (!needed) {
+            StopForegroundHook();
+        }
+    }
+
+    void StopForegroundHook() {
+        if (foregroundHook_) UnhookWinEvent(foregroundHook_);
+        foregroundHook_ = nullptr;
+        g_foregroundNotify = nullptr;
     }
 
     std::wstring Tooltip() const {
@@ -394,12 +517,10 @@ class Controller {
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Lumen Glass " LUMEN_VERSION_WSTRING);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         bool retries = false;
-        if (State(Surface::Taskbar).link && State(Surface::Taskbar).guard.off) {
-            AppendMenuW(menu, MF_STRING, kMenuRetryTaskbar, L"Turn taskbar glass back on");
-            retries = true;
-        }
-        if (State(Surface::Start).link && State(Surface::Start).guard.off) {
-            AppendMenuW(menu, MF_STRING, kMenuRetryStart, L"Turn Start glass back on");
+        for (const SurfaceState& state : surfaces_) {
+            if (!state.link || !state.guard.off) continue;
+            AppendMenuW(menu, MF_STRING, kMenuRetryFirst + static_cast<UINT>(state.surface),
+                        RetryLabel(state.surface).c_str());
             retries = true;
         }
         if (retries) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -430,6 +551,10 @@ class Controller {
     }
 
     void RunCommand(UINT command) {
+        if (command >= kMenuRetryFirst && command < kMenuRetryEnd) {
+            Retry(surfaces_[command - kMenuRetryFirst]);
+            return;
+        }
         switch (command) {
         case kMenuOpenSettings:
             OpenSettingsFile();
@@ -445,12 +570,6 @@ class Controller {
             break;
         case kMenuStartWithWindows:
             ToggleStartWithWindows();
-            break;
-        case kMenuRetryTaskbar:
-            Retry(State(Surface::Taskbar));
-            break;
-        case kMenuRetryStart:
-            Retry(State(Surface::Start));
             break;
         }
     }
@@ -472,8 +591,9 @@ class Controller {
 
     void SaveCrashGuards() const {
         // On failure the state lasts this session.
-        WriteTextFileAtomically(GuardPath(),
-                                CrashGuardsToIni(State(Surface::Taskbar).guard, State(Surface::Start).guard));
+        CrashGuards guards;
+        for (size_t i = 0; i < kSurfaceCount; ++i) guards[i] = surfaces_[i].guard;
+        WriteTextFileAtomically(GuardPath(), CrashGuardsToIni(guards));
     }
 
     static void CALLBACK OnHostEnded(void* context, BOOLEAN) {
@@ -520,15 +640,15 @@ class Controller {
         if (verdict == ExitVerdict::Ignored) return;
         SaveCrashGuards();
         if (verdict != ExitVerdict::TurnedOff) return;
-        if (state.surface == Surface::Taskbar) {
-            tray_.Notify(L"Taskbar glass turned off",
-                         L"Explorer stopped unexpectedly twice while Lumen Glass was running, so the taskbar "
-                         L"is back to normal. To try again, choose \"Turn taskbar glass back on\" in the menu.");
-        } else {
-            tray_.Notify(L"Start glass turned off",
-                         L"The Start menu stopped unexpectedly twice while Lumen Glass was running, so Start "
-                         L"is back to normal. To try again, choose \"Turn Start glass back on\" in the menu.");
-        }
+        // For example: "Explorer stopped unexpectedly twice while Lumen Glass was
+        // running, so the taskbar glass is off. To try again, choose "Turn
+        // taskbar glass back on" in the menu."
+        const std::wstring title = std::wstring(SurfaceTitle(state.surface)) + L" glass turned off";
+        const std::wstring text = std::wstring(HostInSentence(state.surface)) +
+                                  L" stopped unexpectedly twice while Lumen Glass was running, so the " +
+                                  SurfaceInSentence(state.surface) + L" glass is off. To try again, choose \"" +
+                                  RetryLabel(state.surface) + L"\" in the menu.";
+        tray_.Notify(title.c_str(), text.c_str());
     }
 
     void Retry(SurfaceState& state) {
@@ -583,9 +703,10 @@ class Controller {
     std::unique_ptr<StartupEntry> startup_; // null for test instances
     bool lightTheme_ = ShellUsesLightTheme();
     SurfaceState surfaces_[std::size(kAllSurfaces)]; // indexed by Surface
+    HWINEVENTHOOK foregroundHook_ = nullptr;         // see UpdateForegroundHook
 };
 
-// --dump-taskbar and --dump-start.
+// --dump-<part>.
 int DumpTree(Surface surface) {
     ExplorerLink link(PathNextToExecutable(kExplorerModuleFile), surface);
     const ExplorerLink::Result result = link.DumpTree();
@@ -618,8 +739,7 @@ int Run(HINSTANCE instance) {
         Report(std::wstring(CommandLineHelp()), false);
         return kExitOk;
     }
-    if (parsed.value.dumpTaskbar) return DumpTree(Surface::Taskbar);
-    if (parsed.value.dumpStart) return DumpTree(Surface::Start);
+    if (parsed.value.dump) return DumpTree(*parsed.value.dump);
 
     const std::wstring directory = parsed.value.configDir.empty() ? DefaultConfigDirectory()
                                                                   : AbsolutePath(parsed.value.configDir);

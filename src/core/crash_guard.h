@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -52,10 +53,14 @@ ExitVerdict RecordHostExit(CrashGuard& guard, uint32_t exitCode, long long now,
 // Returns whether the guard changed.
 bool ForgetAfterUpdate(CrashGuard& guard, std::wstring_view windowsBuild, std::wstring_view version);
 
+// The guards of every surface, in the order of kAllSurfaces.
+using CrashGuards = std::array<CrashGuard, kSurfaceCount>;
+
 // safety.ini, one section per surface: [Explorer] for the taskbar (named
-// before Start had glass) and [Start]. Reading never fails: anything missing
-// or invalid is a default.
+// before the other surfaces had glass), [Start], [QuickSettings] and
+// [Notifications]. Reading never fails: anything missing or invalid is a
+// default.
 CrashGuard CrashGuardFromIni(const IniDocument& ini, Surface surface);
-std::wstring CrashGuardsToIni(const CrashGuard& taskbar, const CrashGuard& start);
+std::wstring CrashGuardsToIni(const CrashGuards& guards);
 
 } // namespace lumen

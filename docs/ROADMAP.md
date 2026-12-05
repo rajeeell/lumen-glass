@@ -25,7 +25,8 @@ feedback; open an issue to discuss anything here.
 ## 0.2 — Start and flyouts
 
 - [x] Start menu, with its own crash guard
-- [ ] Quick settings and notification center
+- [x] Quick settings, notification center and pop-up notifications, each
+      with its own crash guard
 - [ ] Context menus
 
 ## 0.3 — App windows

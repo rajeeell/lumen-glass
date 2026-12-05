@@ -3,10 +3,10 @@
 Liquid-glass style transparency for the whole Windows 11 desktop: the taskbar,
 the Start menu, system flyouts and app windows.
 
-> **Status: preview.** The taskbar and Start menu have glass: frosted, tinted
-> and lit at the edge, following light and dark mode. Edge refraction,
-> flyouts and app windows are still being built; see the
-> [roadmap](docs/ROADMAP.md).
+> **Status: preview.** The taskbar, Start menu, quick settings and
+> notification center have glass: frosted, tinted and lit at the edge,
+> following light and dark mode. Edge refraction, context menus and app
+> windows are still being built; see the [roadmap](docs/ROADMAP.md).
 
 ## Try it
 
@@ -34,7 +34,7 @@ Lumen Glass replaces Windows' flat backgrounds with glass that blurs and
 | Surface | How |
 | --- | --- |
 | App windows (title bars, frames, and apps that use Mica or Acrylic) | A glass renderer inside the Windows compositor (`dwm.exe`) |
-| Taskbar, Start menu, quick settings, notification center, context menus | A module in the shell's own processes that puts glass under their content (working today on the taskbar and Start) |
+| Taskbar, Start menu, quick settings, notification center, context menus | A module in the shell's own processes that puts glass under their content (working today on all but context menus) |
 
 **What it can't do:** most apps paint their own solid backgrounds, so on app
 windows the glass shows in the title bar and frame, not across the whole app.

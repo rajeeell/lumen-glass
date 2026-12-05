@@ -2,18 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Live test for the module, run by hand on a real desktop (not in CI): it
-// changes the real taskbar or Start menu. It loads lumen-explorer.dll into
-// the surface's process (Explorer, or the Start menu's host) if needed, then:
+// changes the real taskbar, Start menu or flyouts. It loads lumen-explorer.dll
+// into the surface's process (Explorer, or the host of Start, quick settings
+// or notifications) if needed, then:
 //
 //   1. checks the module answers and tracks the right elements: one per
-//      taskbar, not the thumbnail popup's; one or two Start panels;
-//   2. turns the glass on and off, checking (taskbar only, as Start is
-//      closed) that a pixel of the taskbar changes and comes back exactly;
+//      taskbar, not the thumbnail popup's; one or two Start or quick settings
+//      panels; the notification panels;
+//   2. turns the glass on and off, checking (taskbar only, as the other
+//      surfaces are closed) that a pixel of the taskbar changes and comes
+//      back exactly;
 //   3. repeats that many times and fails if the host's private memory,
 //      handles, GDI or USER objects grow;
 //   4. leaves the surface as Windows draws it.
 //
-// Usage: lumen_explorer_live [--cycles N] [--surface taskbar|start]
+// Usage: lumen_explorer_live [--cycles N] [--surface taskbar|start|quick-settings|notifications]
 // lumen-explorer.dll must be next to this program.
 
 #include <windows.h>
@@ -116,6 +119,8 @@ DWORD LastInput() {
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    // Unbuffered, so what was printed survives a crash when output goes to a file.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetProcessDPIAware();
     int cycles = 1000;
     Surface surface = Surface::Taskbar;
@@ -125,14 +130,20 @@ int wmain(int argc, wchar_t** argv) {
             cycles = _wtoi(argv[++i]);
         } else if (std::wcscmp(argv[i], L"--surface") == 0 && i + 1 < argc) {
             ++i;
-            if (std::wcscmp(argv[i], L"start") == 0) surface = Surface::Start;
-            else if (std::wcscmp(argv[i], L"taskbar") != 0) usage = true;
+            bool known = false;
+            for (const Surface s : kAllSurfaces) {
+                if (std::wcscmp(argv[i], SurfaceName(s)) == 0) {
+                    surface = s;
+                    known = true;
+                }
+            }
+            usage = usage || !known;
         } else {
             usage = true;
         }
     }
     if (usage || cycles <= 0) {
-        std::printf("Usage: lumen_explorer_live [--cycles N] [--surface taskbar|start]\n");
+        std::printf("Usage: lumen_explorer_live [--cycles N] [--surface taskbar|start|quick-settings|notifications]\n");
         return 2;
     }
     const bool taskbar = surface == Surface::Taskbar;
@@ -162,9 +173,13 @@ int wmain(int argc, wchar_t** argv) {
         // background of the same name, which must not be counted.
         const int monitors = GetSystemMetrics(SM_CMONITORS);
         Check(tracked <= monitors, "the module tracks more backgrounds than there are monitors (popup included?)");
+    } else if (surface == Surface::Start || surface == Surface::QuickSettings) {
+        // Start: the menu and its side panel. Quick settings: the toggles and the media card.
+        Check(tracked <= 2, "the module tracks more than the surface's two panels");
     } else {
-        // The menu, and the side panel when it is shown.
-        Check(tracked <= 2, "the module tracks more than the Start menu's two panels");
+        // The notification list, the calendar, and the few pop-up
+        // notifications Windows keeps ready.
+        Check(tracked <= 8, "the module tracks more notification panels than Windows keeps");
     }
 
     std::printf("[2] glass on and off\n");
@@ -175,7 +190,8 @@ int wmain(int argc, wchar_t** argv) {
     Check(Settle(link, 0), "the module did not report every background restored");
     const COLORREF off = taskbar ? TaskbarPixel(tray) : 0;
     if (!taskbar) {
-        std::printf("  (Start is closed: no pixel check; see docs/TESTING.md for checking it by eye)\n");
+        std::printf("  (%ls is closed: no pixel check; see docs/TESTING.md for checking it by eye)\n",
+                    SurfaceName(surface));
     } else if (!Readable(before) || !Readable(on) || !Readable(off)) {
         Check(false, "cannot read the screen (is the PC locked or the display off?)");
     } else {

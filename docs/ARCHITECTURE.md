@@ -10,7 +10,9 @@ lumen-glass.exe (controller, runs as the user)
  ├─ watches Windows builds, Explorer and DWM restarts
  ├─ loads the Explorer module ──▶ explorer.exe: glass under the taskbar
  │                                 StartMenuExperienceHost.exe: Start
- │                                 (later: flyouts and menus)
+ │                                 ShellHost.exe: quick settings
+ │                                 ShellExperienceHost.exe: notifications
+ │                                 (later: context menus)
  └─ asks the elevated helper ───▶ dwm.exe
                                    glass renderer: blur, refraction and rim
                                    behind windows and shell surfaces
@@ -18,8 +20,9 @@ lumen-glass.exe (controller, runs as the user)
 
 - **Controller.** A small native process with no GPU device of its own, so it
   stays well under the memory target. It never draws glass itself.
-- **Explorer module.** Loaded into `explorer.exe` for the taskbar and into
-  `StartMenuExperienceHost.exe` for Start. Both are drawn with XAML; the
+- **Explorer module.** Loaded into `explorer.exe` for the taskbar,
+  `StartMenuExperienceHost.exe` for Start, `ShellHost.exe` for quick settings
+  and `ShellExperienceHost.exe` for notifications. All are drawn with XAML; the
   module finds their background elements and puts composition glass under
   their content (blur, tint and edge light). Which elements belong to which
   surface is in `src/core/surface_targets.*`. Refraction needs the DWM

@@ -29,6 +29,20 @@ GlassLook Sanitize(GlassLook look);
 
 GlassLook LookFromSettings(const Settings& settings, bool lightTheme);
 
+// What the controller asks the module for: glass on or off, and its look.
+struct GlassRequest {
+    bool enabled = false;
+    GlassLook look;
+
+    bool operator==(const GlassRequest&) const = default;
+};
+
+// The request in 32 bits, so it fits in one posted window message: a shell
+// process may be suspended, and a posted message waits for it to resume
+// where a sent one fails. Blur keeps 0.1 DIP, tint and highlight 0.1%.
+uint32_t PackGlassRequest(const GlassRequest& request);
+GlassRequest UnpackGlassRequest(uint32_t packed);
+
 struct Rgba {
     uint8_t a = 0, r = 0, g = 0, b = 0;
     bool operator==(const Rgba&) const = default;

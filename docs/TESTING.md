@@ -88,7 +88,8 @@ live stress test instead.
 
 ## Live tests of the Explorer module
 
-`tests/live` checks the Explorer module against the real taskbar and Start menu, so these
+`tests/live` checks the Explorer module against the real taskbar, Start menu
+and flyouts, so these
 tests are **not** part of `ctest` or CI. Run them by hand on your desktop,
 with the PC unlocked: the stress and restart tests after changing anything
 in `src/explorer` or `src/controller/explorer_link.*`, and the others after
@@ -154,6 +155,41 @@ window or wallpaper. The colours should show through, frosted, under a dark
 (or, in light mode, white) tint, with a bright top edge. Quit Lumen Glass and
 open Start again: it must look exactly as Windows draws it. Switch between
 light and dark mode with the glass on and check both.
+
+#### Quick settings and notifications
+
+```powershell
+build\Release\lumen_explorer_live.exe --surface quick-settings --cycles 1000
+build\Release\lumen_explorer_live.exe --surface notifications --cycles 1000
+```
+
+The same test against `ShellHost.exe` (quick settings: the toggles and the
+media card) and `ShellExperienceHost.exe` (the notification list, the
+calendar, and the pop-up notifications Windows keeps ready, up to 8). Open
+each flyout once after its host starts, so its elements exist.
+
+The notification host is suspended while the notification center is closed,
+and the test asks it questions that need an answer, so **keep the
+notification center open** while testing it (press Win+N, then start the
+test without clicking anything, for example from a script). Quick settings
+can stay closed.
+
+Results on the machine this was written on (PC untouched): quick settings,
+three runs in a row in the same host (3,000 cycles), went from 64,384 KB to
+63,384 KB of private memory, and its handles from 2,406 to 2,302; the
+notification center, 1,000 cycles, from 56,032 KB to 54,924 KB. Before the
+module kept its layer in the panel (see
+[EXPLORER.md](EXPLORER.md#a-layer-under-the-content)), quick settings grew
+by about 1.5 MB per 1,000 cycles, and this test caught it. On screen, both
+flyouts with the glass removed matched the flyouts before the glass, apart
+from the clock and the keyboard focus outline.
+
+To check by eye: with Lumen Glass running, open quick settings (Win+A) and
+the notification center (Win+N) over a colourful window. The colours should
+show through both panels, frosted and tinted, under the toggles, sliders,
+notifications and calendar, with Windows' outline kept. Quit Lumen Glass, or
+end it in Task Manager, and open them again: they must look exactly as
+Windows draws them.
 
 ### Explorer restart test
 
