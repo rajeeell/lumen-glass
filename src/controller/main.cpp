@@ -27,6 +27,8 @@
 #if defined(_DEBUG) && !defined(__SANITIZE_ADDRESS__)
 #define LUMEN_CHECK_LEAKS 1
 #include <crtdbg.h>
+
+#include "win/crt_debug.h"
 #endif
 
 namespace lumen {
@@ -60,6 +62,7 @@ enum ExitCode : int {
     kExitBadArguments = 2,
     kExitAlreadyRunning = 3,
     kExitLeaked = 4, // Debug builds only: heap memory was still allocated at exit
+    kExitCrtError = 5, // Debug builds only: the C runtime found heap corruption or a failed assertion
 };
 
 // Shows a message on the console that started us, or in a message box when
@@ -397,6 +400,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     HeapSetInformation(nullptr, HeapEnableTerminationOnCorruption, nullptr, 0);
 
 #ifdef LUMEN_CHECK_LEAKS
+    lumen::ExitOnCrtErrors(lumen::kExitCrtError);
     _CrtMemState start{};
     _CrtMemCheckpoint(&start);
 #endif
