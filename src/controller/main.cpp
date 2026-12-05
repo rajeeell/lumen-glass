@@ -1,19 +1,22 @@
 // Copyright 2026 The Lumen Glass Authors
 // SPDX-License-Identifier: Apache-2.0
 //
-// lumen-glass.exe, the controller. It owns the tray icon and the settings and
-// stays idle: no timers, no polling, no GPU device. It wakes only when a
-// window message arrives.
+// lumen-glass.exe, the controller. It owns the tray icon and the settings,
+// and loads the Explorer module that makes the taskbar see-through. It stays
+// idle: no polling, no GPU device. It wakes only when a window message
+// arrives (the only timer is a short retry while Explorer is starting).
 
 #include <windows.h>
 #include <objbase.h>
 #include <shellapi.h>
 #include <windowsx.h>
 
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "controller/explorer_link.h"
 #include "controller/settings_store.h"
 #include "controller/tray_icon.h"
 #include "core/options.h"
@@ -24,6 +27,8 @@
 #if defined(_DEBUG) && !defined(__SANITIZE_ADDRESS__)
 #define LUMEN_CHECK_LEAKS 1
 #include <crtdbg.h>
+
+#include "win/crt_debug.h"
 #endif
 
 namespace lumen {
@@ -39,6 +44,9 @@ constexpr wchar_t kProjectUrl[] = L"https://github.com/rajeeell/lumen-glass";
 constexpr wchar_t kExerciseMessage[] = L"LumenGlass.Exercise";
 
 constexpr UINT kTrayCallback = WM_APP + 1;
+constexpr UINT_PTR kTaskbarRetryTimer = 1;
+constexpr int kMaxTaskbarRetries = 15;
+constexpr wchar_t kExplorerModuleFile[] = L"lumen-explorer.dll";
 
 enum MenuCommand : UINT {
     kMenuOpenSettings = 1,
@@ -54,6 +62,7 @@ enum ExitCode : int {
     kExitBadArguments = 2,
     kExitAlreadyRunning = 3,
     kExitLeaked = 4, // Debug builds only: heap memory was still allocated at exit
+    kExitCrtError = 5, // Debug builds only: the C runtime found heap corruption or a failed assertion
 };
 
 // Shows a message on the console that started us, or in a message box when
@@ -77,9 +86,11 @@ void Report(const std::wstring& text, bool isError) {
 
 class Controller {
   public:
-    Controller(HINSTANCE instance, std::wstring configDirectory)
+    Controller(HINSTANCE instance, std::wstring configDirectory, bool useExplorer)
         : instance_(instance), store_(std::move(configDirectory)),
-          tray_(instance, IDI_LUMEN_GLASS, kTrayCallback) {}
+          tray_(instance, IDI_LUMEN_GLASS, kTrayCallback) {
+        if (useExplorer) explorer_ = std::make_unique<ExplorerLink>(PathNextToExecutable(kExplorerModuleFile));
+    }
 
     ~Controller() {
         if (hwnd_) DestroyWindow(hwnd_);
@@ -114,6 +125,7 @@ class Controller {
         if (taskbarCreated_) ChangeWindowMessageFilterEx(hwnd_, taskbarCreated_, MSGFLT_ALLOW, nullptr);
 
         tray_.Show(hwnd_, Tooltip()); // may fail if Explorer is not running yet; retried on TaskbarCreated
+        ApplyTaskbar();
         return true;
     }
 
@@ -136,7 +148,10 @@ class Controller {
 
     LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         if (message == taskbarCreated_ && taskbarCreated_ != 0) {
-            tray_.Show(hwnd_, Tooltip()); // Explorer (re)started: the old icon is gone
+            // Explorer (re)started: the old icon and the old module are gone.
+            tray_.Show(hwnd_, Tooltip());
+            taskbarRetries_ = 0;
+            ApplyTaskbar();
             return 0;
         }
         if (message == exerciseMessage_ && exerciseMessage_ != 0) {
@@ -158,10 +173,18 @@ class Controller {
                 break;
             }
             return 0;
+        case WM_TIMER:
+            if (wParam == kTaskbarRetryTimer) {
+                KillTimer(hwnd_, kTaskbarRetryTimer);
+                ApplyTaskbar();
+            }
+            return 0;
         case WM_CLOSE:
             DestroyWindow(hwnd_);
             return 0;
         case WM_DESTROY:
+            KillTimer(hwnd_, kTaskbarRetryTimer);
+            if (explorer_) explorer_->Restore(); // leave the taskbar as Windows draws it
             tray_.Hide();
             PostQuitMessage(kExitOk);
             return 0;
@@ -173,6 +196,31 @@ class Controller {
         const LoadResult result = store_.Load();
         settings_ = result.settings;
         status_ = result.status;
+        if (hwnd_) {
+            taskbarRetries_ = 0;
+            ApplyTaskbar();
+        }
+        tray_.SetTooltip(Tooltip());
+    }
+
+    // Brings the taskbar in line with the settings. Explorer may still be
+    // starting (after sign-in or a restart), so failures are retried a few
+    // times, two seconds apart. Nothing runs once it worked or gave up.
+    void ApplyTaskbar() {
+        if (!explorer_ || !hwnd_) return;
+        if (settings_.enabled && settings_.taskbar) {
+            taskbarResult_ = explorer_->Apply(true);
+        } else {
+            explorer_->Restore();
+            taskbarResult_ = ExplorerLink::Result::Ok;
+        }
+        const bool transient = taskbarResult_ == ExplorerLink::Result::NoTaskbar ||
+                               taskbarResult_ == ExplorerLink::Result::LoadFailed ||
+                               taskbarResult_ == ExplorerLink::Result::NotResponding;
+        if (transient && taskbarRetries_ < kMaxTaskbarRetries) {
+            ++taskbarRetries_;
+            SetTimer(hwnd_, kTaskbarRetryTimer, 2000, nullptr);
+        }
         tray_.SetTooltip(Tooltip());
     }
 
@@ -186,7 +234,11 @@ class Controller {
         case LoadStatus::CreatedDefault:
             break;
         }
-        return text + (settings_.enabled ? L"On" : L"Off (turned off in settings)");
+        if (!settings_.enabled) return text + L"Off (turned off in settings)";
+        if (explorer_ && settings_.taskbar && taskbarResult_ != ExplorerLink::Result::Ok) {
+            return text + L"Taskbar: " + ExplorerLink::Describe(taskbarResult_);
+        }
+        return text + L"On";
     }
 
     HMENU BuildMenu() const {
@@ -267,6 +319,9 @@ class Controller {
     UINT exerciseMessage_ = 0;
     unsigned long long exerciseCount_ = 0;
     bool aboutOpen_ = false;
+    std::unique_ptr<ExplorerLink> explorer_; // null with --no-explorer
+    ExplorerLink::Result taskbarResult_ = ExplorerLink::Result::Ok;
+    int taskbarRetries_ = 0;
 };
 
 int Run(HINSTANCE instance) {
@@ -284,6 +339,20 @@ int Run(HINSTANCE instance) {
     if (parsed.value.showHelp) {
         Report(std::wstring(CommandLineHelp()), false);
         return kExitOk;
+    }
+    if (parsed.value.dumpTaskbar) {
+        ExplorerLink link(PathNextToExecutable(kExplorerModuleFile));
+        const ExplorerLink::Result result = link.DumpTree();
+        wchar_t temp[MAX_PATH + 1]{};
+        GetTempPathW(MAX_PATH + 1, temp);
+        if (result == ExplorerLink::Result::Ok) {
+            Report(std::wstring(L"The taskbar's element tree is being written to ") + temp +
+                       L"LumenGlass\\taskbar-tree.txt",
+                   false);
+            return kExitOk;
+        }
+        Report(std::wstring(L"Could not dump the taskbar: ") + ExplorerLink::Describe(result), true);
+        return kExitStartupFailed;
     }
 
     const std::wstring directory = parsed.value.configDir.empty() ? DefaultConfigDirectory()
@@ -304,7 +373,7 @@ int Run(HINSTANCE instance) {
 
     int exitCode = kExitStartupFailed;
     {
-        Controller controller(instance, directory);
+        Controller controller(instance, directory, !parsed.value.noExplorer);
         if (controller.Create()) {
             MSG msg;
             BOOL got;
@@ -331,6 +400,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     HeapSetInformation(nullptr, HeapEnableTerminationOnCorruption, nullptr, 0);
 
 #ifdef LUMEN_CHECK_LEAKS
+    lumen::ExitOnCrtErrors(lumen::kExitCrtError);
     _CrtMemState start{};
     _CrtMemCheckpoint(&start);
 #endif

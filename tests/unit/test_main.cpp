@@ -8,6 +8,8 @@
 #if defined(_DEBUG) && !defined(__SANITIZE_ADDRESS__)
 #define LUMEN_CHECK_LEAKS 1
 #include <crtdbg.h>
+
+#include "win/crt_debug.h"
 #endif
 
 namespace lumen::test {
@@ -28,9 +30,14 @@ void ReportFailure(const char* file, int line, const char* expression) {
 
 } // namespace lumen::test
 
+// Exit codes: 0 all passed, 1 a test failed, 2 the filter matched nothing,
+// 3 (Debug builds) the C runtime found heap corruption or a failed assertion.
 // Usage: lumen_unit_tests [name-filter]
 int main(int argc, char** argv) {
     using namespace lumen::test;
+#ifdef LUMEN_CHECK_LEAKS
+    lumen::ExitOnCrtErrors(3);
+#endif
     const char* filter = argc > 1 ? argv[1] : nullptr;
     int run = 0;
     int failedTests = 0;

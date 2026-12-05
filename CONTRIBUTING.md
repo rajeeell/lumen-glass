@@ -61,6 +61,10 @@ ctest --preset release
   tested in `tests/unit`.
 - Code that allocates or holds handles should be reachable from the soak test
   (`tests/soak`), so leaks are caught automatically.
+- Changes to the Explorer module or the code that talks to it
+  (`src/explorer`, `src/controller/explorer_link.*`) must pass both live tests
+  in [docs/TESTING.md](docs/TESTING.md#live-tests-of-the-explorer-module) on a
+  real desktop, because CI cannot run them.
 
 ## Branches and commits
 

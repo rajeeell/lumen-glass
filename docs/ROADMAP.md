@@ -10,11 +10,14 @@ feedback; open an issue to discuss anything here.
       counts stay flat over long runs
 - [x] Controller app: tray icon and settings
 - [ ] Start with Windows (opt-in)
-- [ ] Explorer module: see-through taskbar background
+- [x] Explorer module: see-through taskbar background
 - [ ] Glass renderer in DWM: blur, edge refraction and rim highlights behind
       the taskbar
+- [x] Recovery when Explorer restarts
 - [ ] Safety: Windows build check, automatic unhook on failure, clean recovery
-      when Explorer or DWM restarts
+      when DWM restarts
+- [x] Release packaging: zip on GitHub Releases, built from a tag by CI
+- [ ] Code signing
 
 ## 0.2 — Start and flyouts
 

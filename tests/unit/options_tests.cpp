@@ -47,3 +47,10 @@ TEST(InstanceNamesAreRestricted) {
     CHECK(!IsValidInstanceName(L"caf\u00E9"));
     CHECK(!ParseCommandLine({L"--instance", L"Global\\x"}).error.empty());
 }
+
+TEST(ToolOptionsAreRead) {
+    CHECK(ParseCommandLine({L"--dump-taskbar"}).value.dumpTaskbar);
+    CHECK(ParseCommandLine({L"--no-explorer"}).value.noExplorer);
+    const auto r = ParseCommandLine({});
+    CHECK(!r.value.dumpTaskbar && !r.value.noExplorer);
+}

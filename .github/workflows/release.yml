@@ -1,0 +1,60 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 builds, tests and packages that version, then
+# creates a DRAFT GitHub release with the zip. A maintainer reviews the draft
+# and publishes it by hand. See docs/RELEASING.md.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the tag, version and changelog agree
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(LumenGlass VERSION ([0-9]+\.[0-9]+\.[0-9]+)').Matches[0].Groups[1].Value
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "Tag $env:GITHUB_REF_NAME does not match version $version in CMakeLists.txt"
+          }
+          $changelog = Get-Content CHANGELOG.md -Raw
+          $section = [regex]::Match($changelog, "(?ms)^## \[$([regex]::Escape($version))\][^\n]*\n(.*?)(?=^## \[|^\[[^\]]+\]: |\z)")
+          if (-not $section.Success -or -not $section.Groups[1].Value.Trim()) {
+            throw "CHANGELOG.md has no section for $version"
+          }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Set-Content -Path dist/release-notes.md -Value $section.Groups[1].Value.Trim() -Encoding utf8
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Configure
+        run: cmake --preset default
+
+      - name: Build
+        run: cmake --build --preset release --parallel
+
+      - name: Unit tests
+        run: ctest --preset release -L unit
+
+      - name: Soak test
+        run: ctest --preset release -L soak --verbose
+
+      - name: Package
+        shell: pwsh
+        run: ./tools/package.ps1 -BuildDir build/Release -OutDir dist
+
+      - name: Create draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $options = @('--draft', '--title', "Lumen Glass $env:VERSION", '--notes-file', 'dist/release-notes.md')
+          if ($env:VERSION.StartsWith('0.')) { $options += '--prerelease' } # before 1.0
+          gh release create $env:GITHUB_REF_NAME `
+            "dist/LumenGlass-$env:VERSION-x64.zip" "dist/LumenGlass-$env:VERSION-x64.zip.sha256" @options

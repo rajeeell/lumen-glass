@@ -15,6 +15,8 @@ struct CommandLine {
     std::wstring configDir;            // empty means %APPDATA%\LumenGlass
     std::wstring instance = L"default"; // lets tests run beside a real copy
     bool showHelp = false;
+    bool dumpTaskbar = false; // write the taskbar's element tree to a file, then exit
+    bool noExplorer = false;  // never load the Explorer module (used by the soak test)
 };
 
 struct CommandLineResult {

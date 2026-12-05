@@ -28,7 +28,8 @@ TEST(SettingsAreRead) {
 - Run a subset by passing part of a test name:
   `build\Release\lumen_unit_tests.exe Ini`. A name that matches nothing is an
   error (exit code 2), so a typo can't look like a pass.
-- In Debug builds, **every test also fails if it leaks heap memory**.
+- In Debug builds, **every test also fails if it leaks heap memory**, and
+  heap corruption ends the run with exit code 3.
 - `RandomFilesAlwaysGiveUsableSettings` feeds 2,000 random and half-valid
   files through the settings pipeline. The seed is fixed, so failures always
   reproduce.
@@ -36,8 +37,9 @@ TEST(SettingsAreRead) {
 ## Soak test
 
 `tests/soak` (`lumen_soak.exe`) runs the real `lumen-glass.exe` with its own
-temporary settings folder and instance name, so it never touches your
-settings or a copy of Lumen Glass you are running. It:
+temporary settings folder and instance name, and with `--no-explorer`, so it
+never touches your settings, your taskbar or a copy of Lumen Glass you are
+running. It:
 
 1. checks that the default settings file is written on first run;
 2. checks that a second copy with the same instance name exits with code 3;
@@ -79,6 +81,68 @@ check for leaks.
 `build-asan\asan-logs\asan.<process id>`. CI uploads that folder when the job
 fails.
 
+## Live tests of the Explorer module
+
+`tests/live` checks the Explorer module against the real taskbar, so these
+tests are **not** part of `ctest` or CI. Run both by hand on your desktop,
+with the PC unlocked, after changing anything in `src/explorer` or
+`src/controller/explorer_link.*`.
+
+Windows keeps `lumen-explorer.dll` loaded until Explorer restarts, so after
+rebuilding the module, restart Explorer first, or the old module is tested.
+Run test builds from a copy of the files so the build folder is not locked.
+
+### Stress test
+
+```powershell
+build\Release\lumen_explorer_live.exe --cycles 1000
+```
+
+It loads `lumen-explorer.dll` into Explorer if needed, then:
+
+1. checks the module answers and tracks one taskbar background per monitor,
+   and not the thumbnail popup's;
+2. turns the taskbar see-through and back. It checks the module reports
+   every taskbar changed, and that a taskbar pixel returns to exactly its
+   old colour. **It fails if it cannot read the screen** (the PC is locked
+   or the display is off), because then it cannot see the taskbar;
+3. repeats that many times, confirming every 100th change really happened,
+   and **fails if Explorer's private memory grows by more than 1 MB, or its
+   handles, GDI or USER objects grow**;
+4. leaves the taskbar as Windows draws it.
+
+Result on the machine this was written on (1,000 cycles): Explorer's private
+memory, handles, GDI and USER objects did not grow.
+
+### Explorer restart test
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\live\explorer_restart.ps1 -Dir build\Debug
+```
+
+**This restarts Explorer four times, which closes open File Explorer
+windows.** Quit any running copy of Lumen Glass first. It:
+
+1. restarts Explorer with Lumen Glass not running and checks the new
+   Explorer has no module;
+2. starts `lumen-glass.exe` with its own settings folder and **fails if the
+   taskbar is not see-through within 20 seconds, or loading the module costs
+   Explorer more than 16 MB**;
+3. restarts Explorer three times (`-Restarts N` to change) while Lumen Glass
+   runs, and **fails unless the module is loaded into each new Explorer and
+   the taskbar is see-through again**, or if Lumen Glass grows;
+4. quits Lumen Glass and requires exit code 0 and a restored taskbar.
+
+Point `-Dir` at a Debug build to add the heap checks at exit, or at the
+`asan` build to look for memory errors (copy the AddressSanitizer DLL next to
+the exe, as the build does). The test checks the taskbar through the module,
+so it also works while the PC is locked.
+
+Results on the machine this was written on: loading the module cost Explorer
+under 1 MB and 10 handles; after each restart the taskbar was see-through
+again within about 2 seconds; Debug and AddressSanitizer builds exited
+cleanly.
+
 ## Testing the tests
 
 A test that never fails proves nothing, so the harness itself was checked by
@@ -92,8 +156,18 @@ planting bugs and confirming each one fails the run:
 | A GDI brush leaked per cycle | soak: GDI growth |
 | An 8-byte heap buffer overflowed by one byte | AddressSanitizer, with file and line in the report |
 | A unit test that leaks 16 bytes | the unit harness's leak check |
+| The same heap overflow, in a Debug build | soak: the controller ends with exit code 5 within half a second |
 
 When you change the harness, repeat the relevant check.
+
+### No dialogs in Debug builds
+
+The C runtime's debug heap normally reports heap corruption and failed
+assertions in a dialog box and waits for a click, so an unattended test would
+hang instead of failing. Debug builds of `lumen-glass.exe` and the unit tests
+write the report to stderr and the debugger instead and exit at once
+(`src/win/crt_debug.h`): `lumen-glass.exe` with code 5, the unit tests with
+code 3.
 
 ## Exit codes of lumen-glass.exe
 
@@ -104,6 +178,7 @@ When you change the harness, repeat the relevant check.
 | 2 | Bad command-line arguments |
 | 3 | Another copy with the same instance name is already running |
 | 4 | Debug builds only: heap memory was still allocated at exit |
+| 5 | Debug builds only: the C runtime found heap corruption or a failed assertion |
 
 ## Measuring by hand
 
