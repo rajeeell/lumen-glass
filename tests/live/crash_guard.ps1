@@ -103,10 +103,15 @@ function Stop-Explorer([string]$hexCode) {
     Check ($back -ge 0) 'Explorer did not come back'
 }
 
+# The taskbar's guard: the [Explorer] section of safety.ini ([Start] is Start's).
 function Get-Guard {
     $g = @{ Crashes = '0'; Off = '0' }
     if (Test-Path $safety) {
-        foreach ($line in Get-Content $safety) { if ($line -match '^(\w+)=(.*)$') { $g[$Matches[1]] = $Matches[2] } }
+        $section = ''
+        foreach ($line in Get-Content $safety) {
+            if ($line -match '^\[(.+)\]$') { $section = $Matches[1] }
+            elseif ($section -eq 'Explorer' -and $line -match '^(\w+)=(.*)$') { $g[$Matches[1]] = $Matches[2] }
+        }
     }
     $g
 }

@@ -32,6 +32,8 @@ CommandLineResult ParseCommandLine(const std::vector<std::wstring>& args) {
 
         if (arg == L"--help" || arg == L"-h" || arg == L"/?") {
             result.value.showHelp = true;
+        } else if (arg == L"--dump-start") {
+            result.value.dumpStart = true;
         } else if (arg == L"--dump-taskbar") {
             result.value.dumpTaskbar = true;
         } else if (arg == L"--no-explorer") {
@@ -54,13 +56,15 @@ CommandLineResult ParseCommandLine(const std::vector<std::wstring>& args) {
 
 std::wstring_view CommandLineHelp() {
     return L"Usage: lumen-glass [--config-dir <folder>] [--instance <name>] [--no-explorer]\n"
-           L"       lumen-glass --dump-taskbar\n"
+           L"       lumen-glass --dump-taskbar | --dump-start\n"
            L"\n"
            L"  --config-dir <folder>  Where settings.ini lives. Default: %APPDATA%\\LumenGlass\n"
            L"  --instance <name>      Run a separate copy, used by the tests. Default: default\n"
-           L"  --no-explorer          Leave the taskbar alone (used by the tests)\n"
+           L"  --no-explorer          Leave the taskbar and Start alone (used by the tests)\n"
            L"  --dump-taskbar         Write the taskbar's element tree to\n"
            L"                         %TEMP%\\LumenGlass\\taskbar-tree.txt, then exit\n"
+           L"  --dump-start           Write the Start menu's element tree to\n"
+           L"                         %TEMP%\\LumenGlass\\start-tree.txt, then exit\n"
            L"  --help                 Show this text";
 }
 

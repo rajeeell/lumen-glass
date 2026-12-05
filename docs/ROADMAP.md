@@ -24,7 +24,7 @@ feedback; open an issue to discuss anything here.
 
 ## 0.2 — Start and flyouts
 
-- [ ] Start menu
+- [x] Start menu, with its own crash guard
 - [ ] Quick settings and notification center
 - [ ] Context menus
 

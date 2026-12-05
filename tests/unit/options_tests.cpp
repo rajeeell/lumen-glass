@@ -50,7 +50,9 @@ TEST(InstanceNamesAreRestricted) {
 
 TEST(ToolOptionsAreRead) {
     CHECK(ParseCommandLine({L"--dump-taskbar"}).value.dumpTaskbar);
+    CHECK(ParseCommandLine({L"--dump-start"}).value.dumpStart);
+    CHECK(!ParseCommandLine({L"--dump-start"}).value.dumpTaskbar);
     CHECK(ParseCommandLine({L"--no-explorer"}).value.noExplorer);
     const auto r = ParseCommandLine({});
-    CHECK(!r.value.dumpTaskbar && !r.value.noExplorer);
+    CHECK(!r.value.dumpTaskbar && !r.value.dumpStart && !r.value.noExplorer);
 }

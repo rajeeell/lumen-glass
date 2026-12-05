@@ -55,7 +55,7 @@ set(lumen_core_sources
   src/core/options.cpp
   src/core/settings.cpp
   src/core/startup.cpp
-  src/core/taskbar_targets.cpp
+  src/core/surface_targets.cpp
   src/core/text.cpp)
 add_library(lumen_core STATIC ${lumen_core_sources})
 target_include_directories(lumen_core PUBLIC src)
@@ -104,7 +104,7 @@ if(LUMEN_BUILD_TESTS)
     tests/unit/options_tests.cpp
     tests/unit/settings_tests.cpp
     tests/unit/startup_tests.cpp
-    tests/unit/taskbar_targets_tests.cpp
+    tests/unit/surface_targets_tests.cpp
     tests/unit/text_tests.cpp)
   target_link_libraries(lumen_unit_tests PRIVATE lumen_core shell32)
   add_test(NAME unit COMMAND lumen_unit_tests)

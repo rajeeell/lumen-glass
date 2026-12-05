@@ -16,6 +16,7 @@ struct CommandLine {
     std::wstring instance = L"default"; // lets tests run beside a real copy
     bool showHelp = false;
     bool dumpTaskbar = false; // write the taskbar's element tree to a file, then exit
+    bool dumpStart = false;   // the same for the Start menu
     bool noExplorer = false;  // never load the Explorer module (used by the soak test)
 };
 

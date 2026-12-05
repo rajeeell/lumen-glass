@@ -44,8 +44,8 @@ bool IsCrashExitCode(uint32_t exitCode) {
     return exitCode >= 0x80000000u && exitCode != kKilled && exitCode != kControlCExit;
 }
 
-ExitVerdict RecordExplorerExit(CrashGuard& guard, uint32_t exitCode, long long now,
-                               std::wstring_view windowsBuild, std::wstring_view version) {
+ExitVerdict RecordHostExit(CrashGuard& guard, uint32_t exitCode, long long now,
+                           std::wstring_view windowsBuild, std::wstring_view version) {
     if (!IsCrashExitCode(exitCode)) return ExitVerdict::Ignored;
     const bool recent = guard.crashes > 0 && now >= guard.lastCrash && now - guard.lastCrash <= kCrashWindowSeconds;
     guard.crashes = recent ? guard.crashes + 1 : 1;
@@ -64,9 +64,25 @@ bool ForgetAfterUpdate(CrashGuard& guard, std::wstring_view windowsBuild, std::w
     return true;
 }
 
-CrashGuard CrashGuardFromIni(const IniDocument& ini) {
+namespace {
+
+const wchar_t* GuardSection(Surface surface) { return surface == Surface::Taskbar ? L"Explorer" : L"Start"; }
+
+std::wstring GuardSectionText(const wchar_t* section, const CrashGuard& guard) {
+    return std::wstring(L"[") + section + L"]\r\n" +
+           L"Crashes=" + std::to_wstring(guard.crashes) + L"\r\n" +
+           L"LastCrash=" + std::to_wstring(guard.lastCrash) + L"\r\n" +
+           L"Off=" + (guard.off ? L"1" : L"0") + L"\r\n" +
+           L"WindowsBuild=" + guard.windowsBuild + L"\r\n" +
+           L"Version=" + guard.version + L"\r\n";
+}
+
+} // namespace
+
+CrashGuard CrashGuardFromIni(const IniDocument& ini, Surface surface) {
     CrashGuard guard;
-    const auto get = [&](const wchar_t* key) { return ini.Get(L"Explorer", key).value_or(L""); };
+    const wchar_t* section = GuardSection(surface);
+    const auto get = [&](const wchar_t* key) { return ini.Get(section, key).value_or(L""); };
     const long long crashes = ParseCount(get(L"Crashes"), 0);
     guard.crashes = static_cast<int>(crashes > 1000 ? 1000 : crashes);
     guard.lastCrash = ParseCount(get(L"LastCrash"), 0);
@@ -76,15 +92,11 @@ CrashGuard CrashGuardFromIni(const IniDocument& ini) {
     return guard;
 }
 
-std::wstring CrashGuardToIni(const CrashGuard& guard) {
-    return L"; Written by Lumen Glass: its crash guard for the taskbar module.\r\n"
-           L"; Delete this file to reset it.\r\n"
-           L"[Explorer]\r\n"
-           L"Crashes=" + std::to_wstring(guard.crashes) + L"\r\n" +
-           L"LastCrash=" + std::to_wstring(guard.lastCrash) + L"\r\n" +
-           L"Off=" + (guard.off ? L"1" : L"0") + L"\r\n" +
-           L"WindowsBuild=" + guard.windowsBuild + L"\r\n" +
-           L"Version=" + guard.version + L"\r\n";
+std::wstring CrashGuardsToIni(const CrashGuard& taskbar, const CrashGuard& start) {
+    return L"; Written by Lumen Glass: its crash guard for the taskbar and Start.\r\n"
+           L"; Delete this file to reset it.\r\n" +
+           GuardSectionText(GuardSection(Surface::Taskbar), taskbar) +
+           GuardSectionText(GuardSection(Surface::Start), start);
 }
 
 } // namespace lumen

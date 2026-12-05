@@ -138,3 +138,75 @@ TEST(OutOfRangeLooksStillGiveSaneLayers) {
         CHECK(layer.height >= 0.0f && layer.top >= 0.0f);
     }
 }
+
+TEST(PanelBackdropComesFirstAndFillsThePanel) {
+    GlassLook look;
+    look.blur = 12.0f;
+    const auto layers = PanelGlassLayers(look, 1.0f);
+    CHECK(!layers.empty());
+    CHECK(layers[0].kind == Kind::Backdrop);
+    CHECK(layers[0].height == 0.0f && layers[0].top == 0.0f);
+    CHECK(layers[0].blur == 12.0f);
+    CHECK(Count(layers, Kind::Backdrop) == 1);
+}
+
+TEST(PanelsAreTintedMoreThanTheTaskbar) {
+    // Panels hold text, so their tint is stronger at every setting.
+    for (const float tint : {0.0f, 0.2f, 0.5f, 0.9f}) {
+        GlassLook look;
+        look.tint = tint;
+        const auto panel = PanelGlassLayers(look, 1.0f);
+        CHECK(panel[1].kind == Kind::Solid && panel[1].height == 0.0f);
+        CHECK(panel[1].color.a > 0);
+        const auto taskbar = TaskbarGlassLayers(look, 1.0f);
+        if (tint > 0.0f) CHECK(panel[1].color.a > taskbar[1].color.a);
+    }
+    GlassLook full;
+    full.tint = 1.0f;
+    CHECK(PanelGlassLayers(full, 1.0f)[1].color.a == 255);
+    full.lightTheme = true;
+    CHECK(PanelGlassLayers(full, 1.0f)[1].color.r == 255);
+}
+
+TEST(PanelsHaveARimOnTheBottomEdgeToo) {
+    for (const float scale : {1.0f, 1.25f, 1.5f, 2.0f}) {
+        const auto layers = PanelGlassLayers(GlassLook{}, scale);
+        int top = 0, bottom = 0;
+        uint8_t topAlpha = 0, bottomAlpha = 0;
+        for (const auto& layer : layers) {
+            if (layer.kind != Kind::Solid || layer.height == 0.0f) continue;
+            CHECK(std::fabs(layer.height * scale - 1.0f) < 1e-5f); // one physical pixel
+            if (layer.fromBottom) {
+                ++bottom;
+                bottomAlpha = layer.color.a;
+            } else {
+                ++top;
+                topAlpha = layer.color.a;
+            }
+        }
+        CHECK(top == 1 && bottom == 1);
+        CHECK(bottomAlpha > 0 && bottomAlpha < topAlpha); // light comes from above
+    }
+}
+
+TEST(PanelsWithoutHighlightAreJustFrostedAndTinted) {
+    GlassLook look;
+    look.highlight = 0.0f;
+    const auto layers = PanelGlassLayers(look, 1.0f);
+    CHECK(layers.size() == 2);
+    CHECK(layers[0].kind == Kind::Backdrop && layers[1].kind == Kind::Solid);
+}
+
+TEST(OutOfRangePanelLooksStillGiveSaneLayers) {
+    GlassLook look;
+    look.blur = -1e9f;
+    look.tint = std::numeric_limits<float>::infinity();
+    look.highlight = std::numeric_limits<float>::quiet_NaN();
+    for (const float scale : {0.0f, -1.0f, 100.0f, std::numeric_limits<float>::quiet_NaN()}) {
+        for (const auto& layer : PanelGlassLayers(look, scale)) {
+            CHECK(layer.blur >= 0.0f && layer.blur <= 30.0f);
+            CHECK((layer.height >= 0.0f && layer.height <= 1.0f) || layer.height == 6.0f);
+            CHECK(std::isfinite(layer.top) && layer.top >= 0.0f);
+        }
+    }
+}

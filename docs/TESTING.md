@@ -88,7 +88,7 @@ live stress test instead.
 
 ## Live tests of the Explorer module
 
-`tests/live` checks the Explorer module against the real taskbar, so these
+`tests/live` checks the Explorer module against the real taskbar and Start menu, so these
 tests are **not** part of `ctest` or CI. Run them by hand on your desktop,
 with the PC unlocked: the stress and restart tests after changing anything
 in `src/explorer` or `src/controller/explorer_link.*`, and the others after
@@ -129,6 +129,31 @@ instead of passing. Run it again without touching the PC.
 Results on the machine this was written on (10,000 cycles, 20,000 look
 changes, PC untouched): Explorer's private memory grew by 4 KB; handles, GDI
 and USER objects did not grow.
+
+#### The Start menu
+
+```powershell
+build\Release\lumen_explorer_live.exe --surface start --cycles 1000
+```
+
+The same test against `StartMenuExperienceHost.exe`: it checks the module
+tracks one or two Start panels (the menu and its side panel) and measures the
+Start host instead of Explorer. Start is closed while it runs, so there is no
+pixel check. The Start host keeps working for a while after it starts and
+after Start was opened (one run started right after opening Start three
+times saw 2.3 MB and 57 handles of growth that Start released later). If you
+just restarted it or opened Start, wait a minute before measuring.
+
+Results on the machine this was written on (4 runs in a row, 4,200 cycles,
+Start not opened): the Start host's private memory went from 116,344 KB to
+116,292 KB and its handles from 1,960 to 1,954. On screen, Start with the
+glass removed matched Start before the glass at every sampled pixel.
+
+To check Start by eye: with Lumen Glass running, open Start over a colourful
+window or wallpaper. The colours should show through, frosted, under a dark
+(or, in light mode, white) tint, with a bright top edge. Quit Lumen Glass and
+open Start again: it must look exactly as Windows draws it. Switch between
+light and dark mode with the glass on and check both.
 
 ### Explorer restart test
 

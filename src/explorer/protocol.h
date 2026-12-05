@@ -57,7 +57,8 @@ struct LookData {
 
 // Version of this protocol. A module from another version is left alone.
 // 2: added kAppliedMessage. 3: the glass, and its look (LookData).
-inline constexpr unsigned kProtocolVersion = 3;
+// 4: the module also gives the Start menu glass, in StartMenuExperienceHost.exe.
+inline constexpr unsigned kProtocolVersion = 4;
 inline constexpr wchar_t kVersionMessage[] = L"LumenGlass.Explorer.Version"; // returns kReplyOk + version
 
 } // namespace lumen::explorer

@@ -3,11 +3,13 @@
 
 #include "controller/explorer_link.h"
 
+#include <tlhelp32.h>
 #include <xamlOM.h>
 
 #include <utility>
 
 #include "explorer/protocol.h"
+#include "win/unique_handle.h"
 
 namespace lumen {
 
@@ -24,21 +26,46 @@ DWORD TaskbarProcessId() {
     return pid;
 }
 
+// The process with this executable name in our session, or 0.
+DWORD ProcessIdByName(const wchar_t* executable) {
+    DWORD session = 0;
+    if (!ProcessIdToSessionId(GetCurrentProcessId(), &session)) return 0;
+    UniqueHandle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+    if (!snapshot) return 0;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Process32FirstW(snapshot.Get(), &entry); more; more = Process32NextW(snapshot.Get(), &entry)) {
+        if (CompareStringOrdinal(entry.szExeFile, -1, executable, -1, TRUE) != CSTR_EQUAL) continue;
+        DWORD processSession = 0;
+        if (ProcessIdToSessionId(entry.th32ProcessID, &processSession) && processSession == session) {
+            return entry.th32ProcessID;
+        }
+    }
+    return 0;
+}
+
 } // namespace
 
-ExplorerLink::ExplorerLink(std::wstring modulePath)
-    : modulePath_(std::move(modulePath)), setEnabled_(RegisterWindowMessageW(explorer::kSetEnabledMessage)),
+DWORD ExplorerLink::HostProcessId() const {
+    // The taskbar's window names the right Explorer (there may be other
+    // explorer.exe processes for folder windows).
+    return surface_ == Surface::Taskbar ? TaskbarProcessId() : ProcessIdByName(HostExecutable(surface_));
+}
+
+ExplorerLink::ExplorerLink(std::wstring modulePath, Surface surface)
+    : modulePath_(std::move(modulePath)), surface_(surface),
+      setEnabled_(RegisterWindowMessageW(explorer::kSetEnabledMessage)),
       status_(RegisterWindowMessageW(explorer::kStatusMessage)),
       applied_(RegisterWindowMessageW(explorer::kAppliedMessage)),
       dump_(RegisterWindowMessageW(explorer::kDumpTreeMessage)),
       version_(RegisterWindowMessageW(explorer::kVersionMessage)) {}
 
-HWND ExplorerLink::FindModuleWindow(DWORD explorerPid) const {
+HWND ExplorerLink::FindModuleWindow(DWORD hostPid) const {
     HWND window = nullptr;
     while ((window = FindWindowExW(HWND_MESSAGE, window, explorer::kWindowClass, nullptr)) != nullptr) {
         DWORD pid = 0;
         GetWindowThreadProcessId(window, &pid);
-        if (pid == explorerPid) return window;
+        if (pid == hostPid) return window;
     }
     return nullptr;
 }
@@ -55,8 +82,8 @@ bool ExplorerLink::Send(HWND window, UINT message, WPARAM wParam, LRESULT& reply
 
 ExplorerLink::Result ExplorerLink::Connect(HWND& window, const wchar_t* initializationData) {
     window = nullptr;
-    const DWORD pid = TaskbarProcessId();
-    if (!pid) return Result::NoTaskbar;
+    const DWORD pid = HostProcessId();
+    if (!pid) return Result::NoHost;
 
     if (HWND existing = FindModuleWindow(pid)) {
         LRESULT reply = 0;
@@ -108,7 +135,7 @@ ExplorerLink::Result ExplorerLink::Apply(bool glass, const GlassLook* look) {
             return Result::NotResponding;
         }
     }
-    // lParam: our process id, so the module restores the taskbar if we are killed.
+    // lParam: our process id, so the module restores the surface if we are killed.
     if (!Send(window, setEnabled_, glass ? 1 : 0, reply, static_cast<LPARAM>(GetCurrentProcessId())) ||
         reply != explorer::kReplyOk) {
         return Result::NotResponding;
@@ -117,7 +144,7 @@ ExplorerLink::Result ExplorerLink::Apply(bool glass, const GlassLook* look) {
 }
 
 void ExplorerLink::Restore() {
-    const DWORD pid = TaskbarProcessId();
+    const DWORD pid = HostProcessId();
     if (!pid) return;
     if (HWND window = FindModuleWindow(pid)) {
         LRESULT reply = 0;
@@ -126,20 +153,20 @@ void ExplorerLink::Restore() {
 }
 
 int ExplorerLink::Count(UINT message) {
-    const DWORD pid = TaskbarProcessId();
+    const DWORD pid = HostProcessId();
     HWND window = pid ? FindModuleWindow(pid) : nullptr;
     LRESULT reply = 0;
     if (!window || !Send(window, message, 0, reply) || reply < explorer::kReplyOk) return -1;
     return static_cast<int>(reply - explorer::kReplyOk);
 }
 
-int ExplorerLink::TrackedTaskbars() { return Count(status_); }
+int ExplorerLink::TrackedTargets() { return Count(status_); }
 
-int ExplorerLink::AppliedTaskbars() { return Count(applied_); }
+int ExplorerLink::AppliedTargets() { return Count(applied_); }
 
 ExplorerLink::Result ExplorerLink::DumpTree() {
     HWND window = nullptr;
-    const DWORD pid = TaskbarProcessId();
+    const DWORD pid = HostProcessId();
     const bool alreadyLoaded = pid && FindModuleWindow(pid);
     // A fresh load writes the dump while the tree is first reported.
     const Result result = Connect(window, alreadyLoaded ? L"" : L"dump");
@@ -152,16 +179,16 @@ const wchar_t* ExplorerLink::Describe(Result result) {
     switch (result) {
     case Result::Ok:
         return L"ok";
-    case Result::NoTaskbar:
-        return L"the taskbar is not running";
+    case Result::NoHost:
+        return L"not running yet";
     case Result::ModuleMissing:
         return L"lumen-explorer.dll is missing next to lumen-glass.exe";
     case Result::LoadFailed:
-        return L"Windows refused to load the taskbar module";
+        return L"Windows refused to load the module";
     case Result::NotResponding:
-        return L"the taskbar module is not responding";
+        return L"the module is not responding";
     case Result::WrongVersion:
-        return L"a taskbar module from another Lumen Glass version is loaded; restart Explorer";
+        return L"a module from another Lumen Glass version is loaded; restart Explorer, or sign out and in";
     }
     return L"unknown";
 }

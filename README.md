@@ -3,9 +3,10 @@
 Liquid-glass style transparency for the whole Windows 11 desktop: the taskbar,
 the Start menu, system flyouts and app windows.
 
-> **Status: preview.** The taskbar has glass: frosted, tinted and lit at the
-> edge, following light and dark mode. Edge refraction, Start, flyouts and
-> app windows are still being built; see the [roadmap](docs/ROADMAP.md).
+> **Status: preview.** The taskbar and Start menu have glass: frosted, tinted
+> and lit at the edge, following light and dark mode. Edge refraction,
+> flyouts and app windows are still being built; see the
+> [roadmap](docs/ROADMAP.md).
 
 ## Try it
 
@@ -15,8 +16,8 @@ the Start menu, system flyouts and app windows.
    [CI run](https://github.com/rajeeell/lumen-glass/actions/workflows/ci.yml),
    or [build it yourself](docs/BUILDING.md).
 2. Keep `lumen-glass.exe` and `lumen-explorer.dll` together in one folder and
-   run `lumen-glass.exe`. A tray icon appears and the taskbar turns to
-   glass. To change how it looks (blur, tint, highlight), right-click the
+   run `lumen-glass.exe`. A tray icon appears and the taskbar and Start
+   menu turn to glass. To change how it looks (blur, tint, highlight), right-click the
    tray icon and choose **Open settings file**. To have it start when you
    sign in, choose **Start with Windows**.
 3. Right-click the tray icon and choose **Quit** to turn it off. The taskbar
@@ -33,7 +34,7 @@ Lumen Glass replaces Windows' flat backgrounds with glass that blurs and
 | Surface | How |
 | --- | --- |
 | App windows (title bars, frames, and apps that use Mica or Acrylic) | A glass renderer inside the Windows compositor (`dwm.exe`) |
-| Taskbar, Start menu, quick settings, notification center, context menus | A module in `explorer.exe` that puts glass under their content (working today on the taskbar) |
+| Taskbar, Start menu, quick settings, notification center, context menus | A module in the shell's own processes that puts glass under their content (working today on the taskbar and Start) |
 
 **What it can't do:** most apps paint their own solid backgrounds, so on app
 windows the glass shows in the title bar and frame, not across the whole app.

@@ -28,48 +28,48 @@ TEST(CrashExitCodesAreRecognised) {
 
 TEST(TwoCrashesCloseTogetherTurnTheGlassOff) {
     CrashGuard g;
-    CHECK(RecordExplorerExit(g, kAccessViolation, kT, L"26300.1", L"0.1.0") == ExitVerdict::Counted);
+    CHECK(RecordHostExit(g, kAccessViolation, kT, L"26300.1", L"0.1.0") == ExitVerdict::Counted);
     CHECK(!g.off);
-    CHECK(RecordExplorerExit(g, kStowedException, kT + 60, L"26300.1", L"0.1.0") == ExitVerdict::TurnedOff);
+    CHECK(RecordHostExit(g, kStowedException, kT + 60, L"26300.1", L"0.1.0") == ExitVerdict::TurnedOff);
     CHECK(g.off);
     CHECK(g.crashes == 2);
     CHECK(g.windowsBuild == L"26300.1");
     CHECK(g.version == L"0.1.0");
     // Further crashes are still counted, but it only turns off once.
-    CHECK(RecordExplorerExit(g, kAccessViolation, kT + 120, L"26300.1", L"0.1.0") == ExitVerdict::Counted);
+    CHECK(RecordHostExit(g, kAccessViolation, kT + 120, L"26300.1", L"0.1.0") == ExitVerdict::Counted);
 }
 
 TEST(CrashesFarApartDoNotAddUp) {
     CrashGuard g;
-    RecordExplorerExit(g, kAccessViolation, kT, L"b", L"v");
-    CHECK(RecordExplorerExit(g, kAccessViolation, kT + kCrashWindowSeconds + 1, L"b", L"v") == ExitVerdict::Counted);
+    RecordHostExit(g, kAccessViolation, kT, L"b", L"v");
+    CHECK(RecordHostExit(g, kAccessViolation, kT + kCrashWindowSeconds + 1, L"b", L"v") == ExitVerdict::Counted);
     CHECK(g.crashes == 1);
     CHECK(!g.off);
     // Exactly at the edge of the window still counts as close together.
-    CHECK(RecordExplorerExit(g, kAccessViolation, g.lastCrash + kCrashWindowSeconds, L"b", L"v") ==
+    CHECK(RecordHostExit(g, kAccessViolation, g.lastCrash + kCrashWindowSeconds, L"b", L"v") ==
           ExitVerdict::TurnedOff);
 }
 
 TEST(NormalExitsAndKillsAreNotCounted) {
     CrashGuard g;
-    RecordExplorerExit(g, kAccessViolation, kT, L"b", L"v");
-    CHECK(RecordExplorerExit(g, 1, kT + 10, L"b", L"v") == ExitVerdict::Ignored);
-    CHECK(RecordExplorerExit(g, 0xFFFFFFFFu, kT + 20, L"b", L"v") == ExitVerdict::Ignored);
+    RecordHostExit(g, kAccessViolation, kT, L"b", L"v");
+    CHECK(RecordHostExit(g, 1, kT + 10, L"b", L"v") == ExitVerdict::Ignored);
+    CHECK(RecordHostExit(g, 0xFFFFFFFFu, kT + 20, L"b", L"v") == ExitVerdict::Ignored);
     CHECK(g.crashes == 1);
     CHECK(!g.off);
 }
 
 TEST(AClockGoingBackStartsAFreshCount) {
     CrashGuard g;
-    RecordExplorerExit(g, kAccessViolation, kT, L"b", L"v");
-    CHECK(RecordExplorerExit(g, kAccessViolation, kT - 5, L"b", L"v") == ExitVerdict::Counted);
+    RecordHostExit(g, kAccessViolation, kT, L"b", L"v");
+    CHECK(RecordHostExit(g, kAccessViolation, kT - 5, L"b", L"v") == ExitVerdict::Counted);
     CHECK(g.crashes == 1);
 }
 
 TEST(AnUpdateForgetsTheTurnOff) {
     CrashGuard g;
-    RecordExplorerExit(g, kAccessViolation, kT, L"26300.1", L"0.1.0");
-    RecordExplorerExit(g, kAccessViolation, kT + 1, L"26300.1", L"0.1.0");
+    RecordHostExit(g, kAccessViolation, kT, L"26300.1", L"0.1.0");
+    RecordHostExit(g, kAccessViolation, kT + 1, L"26300.1", L"0.1.0");
     CHECK(g.off);
     CHECK(!ForgetAfterUpdate(g, L"26300.1", L"0.1.0")); // same build and version: stays off
     CHECK(g.off);
@@ -85,20 +85,41 @@ TEST(AnUpdateForgetsTheTurnOff) {
 
 TEST(GuardSurvivesTheFile) {
     CrashGuard g;
-    RecordExplorerExit(g, kAccessViolation, kT, L"26300.7019", L"0.1.0-dev");
-    RecordExplorerExit(g, kAccessViolation, kT + 3, L"26300.7019", L"0.1.0-dev");
-    const CrashGuard back = CrashGuardFromIni(IniDocument::Parse(CrashGuardToIni(g)));
-    CHECK(back == g);
-    CHECK(CrashGuardFromIni(IniDocument::Parse(CrashGuardToIni(CrashGuard{}))) == CrashGuard{});
+    RecordHostExit(g, kAccessViolation, kT, L"26300.7019", L"0.1.0-dev");
+    RecordHostExit(g, kAccessViolation, kT + 3, L"26300.7019", L"0.1.0-dev");
+    const IniDocument file = IniDocument::Parse(CrashGuardsToIni(g, CrashGuard{}));
+    CHECK(CrashGuardFromIni(file, Surface::Taskbar) == g);
+    CHECK(CrashGuardFromIni(file, Surface::Start) == CrashGuard{});
+    const IniDocument empty = IniDocument::Parse(CrashGuardsToIni(CrashGuard{}, CrashGuard{}));
+    CHECK(CrashGuardFromIni(empty, Surface::Taskbar) == CrashGuard{});
+}
+
+TEST(EachSurfaceHasItsOwnGuard) {
+    CrashGuard start;
+    RecordHostExit(start, kAccessViolation, kT, L"26300.7019", L"0.2.0");
+    RecordHostExit(start, kStowedException, kT + 3, L"26300.7019", L"0.2.0");
+    CHECK(start.off);
+    const IniDocument file = IniDocument::Parse(CrashGuardsToIni(CrashGuard{}, start));
+    CHECK(CrashGuardFromIni(file, Surface::Start) == start);
+    CHECK(!CrashGuardFromIni(file, Surface::Taskbar).off);
+}
+
+TEST(OlderSafetyFilesStillRead) {
+    // Before Start had glass, safety.ini had only the taskbar's [Explorer] section.
+    const IniDocument old = IniDocument::Parse(L"[Explorer]\nCrashes=2\nLastCrash=5\nOff=1\n"
+                                               L"WindowsBuild=26300.7019\nVersion=0.1.0\n");
+    CHECK(CrashGuardFromIni(old, Surface::Taskbar).off);
+    CHECK(CrashGuardFromIni(old, Surface::Start) == CrashGuard{});
 }
 
 TEST(BadFilesGiveDefaults) {
-    CHECK(CrashGuardFromIni(IniDocument::Parse(L"")) == CrashGuard{});
+    CHECK(CrashGuardFromIni(IniDocument::Parse(L""), Surface::Taskbar) == CrashGuard{});
     const CrashGuard g = CrashGuardFromIni(IniDocument::Parse(L"[Explorer]\nCrashes=-3\nLastCrash=soon\nOff=maybe\n"
-                                                              L"WindowsBuild=\"26300\" & del *\nVersion=\n"));
+                                                              L"WindowsBuild=\"26300\" & del *\nVersion=\n"),
+                                           Surface::Taskbar);
     CHECK(g.crashes == 0);
     CHECK(g.lastCrash == 0);
     CHECK(!g.off);
     CHECK(g.windowsBuild == L"26300del"); // reduced to safe characters
-    CHECK(CrashGuardFromIni(IniDocument::Parse(L"[Explorer]\nCrashes=99999999999\n")).crashes == 1000);
+    CHECK(CrashGuardFromIni(IniDocument::Parse(L"[Start]\nCrashes=99999999999\n"), Surface::Start).crashes == 1000);
 }
