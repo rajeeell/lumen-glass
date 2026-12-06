@@ -95,10 +95,27 @@ add_dependencies(lumen-glass lumen-explorer)
 
 # The DWM renderer (docs/DWM.md): a module loaded into dwm.exe, and the
 # elevated host that loads it. Not part of the app or its package yet.
+# The lens kernel is HLSL, compiled by the Windows SDK's fxc into a header the
+# module carries.
+cmake_host_system_information(RESULT lumen_kits_root QUERY WINDOWS_REGISTRY
+  "HKLM/SOFTWARE/Microsoft/Windows Kits/Installed Roots" VALUE KitsRoot10)
+find_program(LUMEN_FXC fxc REQUIRED HINTS
+  "${lumen_kits_root}bin/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/x64"
+  "$ENV{WindowsSdkVerBinPath}/x64")
+set(lumen_lens_header ${CMAKE_CURRENT_BINARY_DIR}/generated/lens_kernel.h)
+add_custom_command(
+  OUTPUT ${lumen_lens_header}
+  COMMAND ${LUMEN_FXC} /nologo /T lib_4_0 /Vn kLensLibrary /Fh ${lumen_lens_header}
+          ${CMAKE_CURRENT_SOURCE_DIR}/src/dwm/shaders/lens_kernel.hlsl
+  DEPENDS src/dwm/shaders/lens_kernel.hlsl
+  COMMENT "Compiling the lens kernel"
+  VERBATIM)
 add_library(lumen-dwm SHARED
   src/dwm/module.cpp
   src/dwm/probe_stubs.asm
-  src/dwm/lumen-dwm.def)
+  src/dwm/lumen-dwm.def
+  ${lumen_lens_header})
+target_include_directories(lumen-dwm PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(lumen-dwm PRIVATE lumen_core_plain)
 add_executable(lumen-dwm-host WIN32
   src/dwm/host.cpp
@@ -168,12 +185,17 @@ if(LUMEN_BUILD_TESTS)
   target_link_libraries(lumen_dwm_probe PRIVATE lumen_core shell32 ole32 dbghelp winhttp)
   add_dependencies(lumen_dwm_probe lumen-dwm)
 
+  # The lens trial: turns the lens on in DWM and takes screenshots (docs/DWM.md).
+  add_executable(lumen_dwm_lens tests/live/dwm_lens.cpp src/dwm/injector.cpp src/dwm/symbols.cpp)
+  target_link_libraries(lumen_dwm_lens PRIVATE lumen_core shell32 ole32 dbghelp winhttp)
+  add_dependencies(lumen_dwm_lens lumen-dwm)
+
   # Draws the refraction recipe over a picture, to judge and tune the lens
   # (see docs/DWM.md). A development tool, not shipped.
   add_executable(lumen_refraction_preview tools/refraction_preview.cpp)
   target_link_libraries(lumen_refraction_preview PRIVATE lumen_core windowscodecs ole32)
 
-  list(APPEND lumen_executables lumen_unit_tests lumen_soak lumen_explorer_live lumen_dwm_live lumen_dwm_probe lumen_refraction_preview)
+  list(APPEND lumen_executables lumen_unit_tests lumen_soak lumen_explorer_live lumen_dwm_live lumen_dwm_probe lumen_dwm_lens lumen_refraction_preview)
 endif()
 
 if(LUMEN_ASAN)
