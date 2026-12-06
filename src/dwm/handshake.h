@@ -15,7 +15,7 @@
 namespace lumen::dwm {
 
 inline constexpr uint32_t kHandshakeMagic = 0x57444C4C; // "LLDW"
-inline constexpr uint32_t kHandshakeVersion = 3;
+inline constexpr uint32_t kHandshakeVersion = 4;
 inline constexpr char kStartExport[] = "LumenDwmStart";
 inline constexpr char kProbeExport[] = "LumenDwmProbe";
 inline constexpr char kWatchExport[] = "LumenDwmWatch";
@@ -66,23 +66,33 @@ struct Watch {
     uint32_t function = 0; // where the entry must point now, relative to dwmcore.dll's base
 };
 
-// The lens, for WatchKind::KernelLens. Our glass's blur kernels are known by
-// their taps, which follow from its blur strength: this many rows, and this
-// first row (its offset along either axis, in texels, and its weight). The
-// shape is in texels of the texture the kernel reads (see lens_kernel.hlsl).
-struct Lens {
+// One kind of our glass's blur kernels, known by its taps, which follow from
+// the glass's blur strength: this many rows, and this first row (its offset
+// along either axis, in texels, and its weight). Seven rows is DWM's
+// SymmetricKernelX7 (the taskbar's glass), nine to 126 its SymmetricKernelMax
+// (Start's); rows 0 is no kernel.
+struct LensKernel {
     uint32_t rows = 0;
     float offset = 0;
     float weight = 0;
+};
+inline constexpr int kLensKernels = 2;
+inline constexpr uint32_t kLensMaxRows = 126; // rows 126 and 127 carry the lens in a Max kernel
+
+// The lens, for WatchKind::KernelLens. The shape is in texels of the texture
+// the kernel reads (see lens_kernel.hlsl).
+struct Lens {
+    LensKernel kernels[kLensKernels];
     float band = 0;
     float bend = 0;
     float radius = 0;
     float inset = 0;
     float debug = 0; // 1: our kernels show the mapping instead (see lens_kernel.hlsl)
     // CCustomKernelEffect::s_rgspCache, relative to dwmcore.dll's base: DWM's
-    // linked blur shaders, one cache per tap count. DWM links its seven-tap
-    // shader in its first frames, before the module is in; the module retires
-    // what that cache holds, once, so DWM links the lens kernel instead.
+    // linked blur shaders, one cache per tap count up to eight and one for the
+    // rest. If DWM linked a lens kernel's shapes before the module was in, the
+    // module retires what those caches hold, once, so DWM links the lens
+    // kernels instead.
     uint32_t caches = 0;
 };
 inline constexpr uint32_t kKernelCaches = 9; // s_rgspCache's length: up to eight taps, and the rest
@@ -148,12 +158,13 @@ inline constexpr uint32_t kCacheRetired = 0x80000000;
 struct WatchLog {
     volatile long written;
     uint32_t active;  // watches in place now
-    uint32_t retired; // KernelLens: linked shaders retired from the seven-tap cache, plus kCacheRetired once done
+    uint32_t retired; // KernelLens: linked shaders retired from the lens kernels' caches, plus kCacheRetired once done
     // Why the last Probe refused its watches (0: it did not): 1 unknown kind,
     // 2 a kind twice, 3 two kinds on one entry, 4 an entry not as the host
-    // said, 5 an entry in a probed table, 6 no cache table, 7 a lens of other
-    // than seven taps, 8 the cache table not in writable data (bits 8 to 19:
-    // its protection, 20 to 27: its type's high bits).
+    // said, 5 an entry in a probed table, 6 no cache table, 7 no lens kernel,
+    // or one of other than 7 or 9 to 126 rows, 8 the cache table not in
+    // writable data (bits 8 to 19: its protection, 20 to 27: its type's high
+    // bits).
     uint32_t refused;
     uint64_t calls[kWatchKinds]; // by kind
     WatchEntry entries[kWatchEntries];

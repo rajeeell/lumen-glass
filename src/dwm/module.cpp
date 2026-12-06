@@ -223,12 +223,26 @@ void* KernelBodyHook(const void* self, void* body, unsigned subgraph) {
 
 // --- The lens -------------------------------------------------------------
 
-// What the lens kernel stands in for, and the marker it looks for (both as
-// in lens_kernel.hlsl).
-constexpr char kReplacedFunction[] = "SymmetricKernelX7";
-constexpr char kLensFunction[] = "LumenKernelX7";
-constexpr uint32_t kLensRows = 7;
+// The DWM kernels the lens kernels stand in for, and the marker they look for
+// (as in lens_kernel.hlsl). A seven-row kernel is X7; one of more than eight
+// rows is Max, which keeps its row count in row 0's fourth component.
+struct Stand {
+    const char* replaced;
+    const char* lens;
+    uint32_t cache; // its slot in s_rgspCache
+};
+constexpr Stand kX7{"SymmetricKernelX7", "LumenKernelX7", 7};
+constexpr Stand kMax{"SymmetricKernelMax", "LumenKernelMax", 0};
+constexpr uint32_t kX7Rows = 7;
+constexpr uint32_t kMaxRowsFrom = 9;
+constexpr uint32_t kMaxRows = 128; // the rows a Max kernel uploads
 constexpr float kLensMarker = 7477.0f;
+
+using lumen::dwm::kLensKernels;
+using lumen::dwm::kLensMaxRows;
+
+bool IsX7(uint32_t rows) { return rows == kX7Rows; }
+bool IsMax(uint32_t rows) { return rows >= kMaxRowsFrom && rows <= kLensMaxRows; }
 
 lumen::dwm::Lens g_lens{};
 
@@ -241,29 +255,32 @@ struct ShaderMap {
     void** values;
     int32_t count;
 };
-// The seven-tap cache's slot in s_rgspCache (set by Probe), and whether its
-// shaders have been retired (once in the life of the process).
-ShaderMap* const* g_lensCache = nullptr;
+// s_rgspCache (set by Probe), and whether the lens kernels' caches have been
+// retired (once in the life of the process).
+ShaderMap* const* g_caches = nullptr;
 volatile long g_cacheRetired = 0;
 
-// Retires the linked shaders the seven-tap cache holds by inverting their
+// Retires the linked shaders the lens kernels' caches hold by inverting their
 // keys, which no layout packs to: DWM finds none and links again, with the
-// lens kernel. The shaders stay in the map, which still owns them, so
+// lens kernels. The shaders stay in the maps, which still own them, so
 // nothing in use is freed. Runs once, in the hook, on the thread that uses
-// the cache.
+// the caches.
 void RetireLinkedShaders() {
-    if (!g_lensCache || InterlockedCompareExchange(&g_cacheRetired, 1, 0) != 0) return;
+    if (!g_caches || InterlockedCompareExchange(&g_cacheRetired, 1, 0) != 0) return;
     uint32_t retired = 0;
-    __try {
-        ShaderMap* map = *g_lensCache;
-        if (map && map->count > 0 && map->count < 4096 && map->keys) {
-            for (int32_t i = 0; i < map->count; ++i) {
-                map->keys[2 * i] = ~map->keys[2 * i];
-                map->keys[2 * i + 1] ^= 0xFFFFFFFFull; // the key's second half: a 32-bit value, then padding
-                ++retired;
+    for (const lumen::dwm::LensKernel& kernel : g_lens.kernels) {
+        if (!IsX7(kernel.rows) && !IsMax(kernel.rows)) continue;
+        __try {
+            ShaderMap* map = g_caches[IsX7(kernel.rows) ? kX7.cache : kMax.cache];
+            if (map && map->count > 0 && map->count < 4096 && map->keys) {
+                for (int32_t i = 0; i < map->count; ++i) {
+                    map->keys[2 * i] = ~map->keys[2 * i];
+                    map->keys[2 * i + 1] ^= 0xFFFFFFFFull; // the key's second half: a 32-bit value, then padding
+                    ++retired;
+                }
             }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     g_lumenWatch.retired = retired | lumen::dwm::kCacheRetired;
 }
@@ -286,57 +303,68 @@ static_assert(sizeof(Body) == 48 && offsetof(Body, profile) == 0x2E);
 
 bool Near(float a, float b) { return a - b < 1e-3f && b - a < 1e-3f; }
 
-// Whether a kernel (its ICompiledEffect interface) is one of our glass's: its
-// tap rows say so. DWM never changes them after it makes the kernel.
-bool IsOurs(const void* self) {
+// Which of our glass's kernels a kernel (its ICompiledEffect interface) is,
+// by its tap rows, or nullptr if none. DWM never changes them after it makes
+// the kernel.
+const lumen::dwm::LensKernel* OursFor(const void* self) {
     uint32_t count = 0;
     const float* rows = KernelRows(self, count);
     float first[4] = {};
-    if (!rows || count != g_lens.rows || !SafeCopy(first, rows, sizeof(first))) return false;
+    if (!rows || !SafeCopy(first, rows, sizeof(first))) return nullptr;
     const float offset = first[0] + first[1]; // one of them is 0: a pass is horizontal or vertical
-    return (first[0] == 0.0f || first[1] == 0.0f) && Near(offset, g_lens.offset) && Near(first[2], g_lens.weight);
+    if (first[0] != 0.0f && first[1] != 0.0f) return nullptr;
+    for (const lumen::dwm::LensKernel& kernel : g_lens.kernels) {
+        if (kernel.rows && count == kernel.rows && Near(offset, kernel.offset) && Near(first[2], kernel.weight)) {
+            return &kernel;
+        }
+    }
+    return nullptr;
 }
 
-// Writes the lens into the unused fourth component of the rows DWM uploads
-// for one of our kernels (g_lens.rows of them).
-bool WriteLens(float* rows) {
-    const float values[6] = {kLensMarker, g_lens.band, g_lens.bend, g_lens.radius, g_lens.inset, g_lens.debug};
+// Writes the lens into the constants DWM uploads for one of our kernels,
+// where the lens kernel looks for it: the rows' unused fourth components
+// (X7), or the last two of the 128 rows (Max).
+bool WriteLens(const lumen::dwm::LensKernel& kernel, float* rows, unsigned size) {
     __try {
         // Development check, independent of the lens kernel: spreads the taps
-        // four times as far, which any shader reading these rows shows. Only
-        // that: kernels of more than eight rows keep their count in row 0's
-        // fourth component.
+        // four times as far, which any shader reading these rows shows.
         if (g_lens.debug == 2.0f) {
-            for (uint32_t i = 0; i < g_lens.rows; ++i) {
+            if (size < kernel.rows * 16) return false;
+            for (uint32_t i = 0; i < kernel.rows; ++i) {
                 rows[i * 4 + 0] *= 4.0f;
                 rows[i * 4 + 1] *= 4.0f;
             }
             return true;
         }
-        if (g_lens.rows != kLensRows) return false;
-        for (int i = 0; i < 6; ++i) rows[i * 4 + 3] = values[i];
+        if (IsX7(kernel.rows) && size >= kX7Rows * 16) {
+            const float values[6] = {kLensMarker, g_lens.band, g_lens.bend, g_lens.radius, g_lens.inset, g_lens.debug};
+            for (int i = 0; i < 6; ++i) rows[i * 4 + 3] = values[i];
+            return true;
+        }
+        if (IsMax(kernel.rows) && size >= kMaxRows * 16) {
+            const float last[4] = {kLensMarker, g_lens.band, g_lens.bend, g_lens.radius};
+            const float before[4] = {g_lens.inset, g_lens.debug, 0.0f, 0.0f};
+            std::memcpy(&rows[127 * 4], last, sizeof(last));
+            std::memcpy(&rows[126 * 4], before, sizeof(before));
+            return true;
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
     }
-    return true;
+    return false;
 }
 
 // CCustomKernelEffect::FillConstantBuffer, called on the effect itself (its
 // IEffectInstance interface): copies the tap rows into the constants DWM
-// uploads. DWM fills them when it makes the kernel, before it asks for the
-// body, and again only when they change, which a kernel's never do; so the
-// lens goes in here.
+// uploads, every frame DWM draws the kernel, so the lens goes in here.
 using FillConstantsFn = void (*)(const void* self, unsigned subgraph, unsigned size, void* data);
 FillConstantsFn g_fillConstants = nullptr;
 constexpr size_t kCompiledEffectOffset = 0x10; // the ICompiledEffect interface, from the effect
 
 void KernelConstantsHook(const void* self, unsigned subgraph, unsigned size, void* data) {
     g_fillConstants(self, subgraph, size, data);
-    const void* compiled = static_cast<const uint8_t*>(self) + kCompiledEffectOffset;
+    const auto* kernel = OursFor(static_cast<const uint8_t*>(self) + kCompiledEffectOffset);
     uint32_t flags = 0;
-    if (data && size >= g_lens.rows * 16 && IsOurs(compiled) && WriteLens(static_cast<float*>(data))) {
-        flags |= lumen::dwm::kLensMarked;
-    }
+    if (data && kernel && WriteLens(*kernel, static_cast<float*>(data), size)) flags |= lumen::dwm::kLensMarked;
     WatchEntry& entry = NextEntry(WatchKind::KernelConstants, reinterpret_cast<uint64_t>(self), _ReturnAddress());
     entry.argument = subgraph | flags;
     entry.count = size / 16;
@@ -344,29 +372,38 @@ void KernelConstantsHook(const void* self, unsigned subgraph, unsigned size, voi
     std::memcpy(entry.name, "constants", sizeof("constants"));
 }
 
-// GetSubgraphShaderLinkingBody again: every plain seven-tap kernel gets the
-// lens kernel, which is DWM's blur unless marked, because DWM shares one
-// linked shader between all kernels of that shape. Ours are marked by
-// KernelConstantsHook; this only notes which they are.
+// Whether the lens stands in for a DWM kernel: only for the kinds of our
+// glass's kernels.
+const Stand* StandFor(const char* name) {
+    for (const lumen::dwm::LensKernel& kernel : g_lens.kernels) {
+        if (IsX7(kernel.rows) && std::strcmp(name, kX7.replaced) == 0) return &kX7;
+        if (IsMax(kernel.rows) && std::strcmp(name, kMax.replaced) == 0) return &kMax;
+    }
+    return nullptr;
+}
+
+// GetSubgraphShaderLinkingBody again: every plain kernel of our kernels'
+// kinds gets the lens kernel, which is DWM's blur unless marked, because DWM
+// shares one linked shader between all kernels of a shape. Ours are marked
+// by KernelConstantsHook; this only notes which they are.
 void* KernelLensHook(const void* self, void* body, unsigned subgraph) {
     void* result = g_kernelBody(self, body, subgraph);
     Body copy{};
-    char name[sizeof(kReplacedFunction) + 1] = {};
+    char name[32] = {};
     uint32_t flags = 0;
     if (SafeCopy(&copy, body, sizeof(copy))) {
         CopyName(copy.function, name, sizeof(name));
         flags |= (static_cast<uint32_t>(copy.arguments & 0xF) << 24) | (static_cast<uint32_t>(copy.profile & 0xF) << 20);
-        // The name alone says which library and function: DWM's seven-tap
-        // kernel takes the same arguments as the lens kernel, whatever the
-        // body's argument list holds.
-        if (std::strcmp(name, kReplacedFunction) == 0) {
+        // The name alone says which library and function: the lens kernels
+        // take the same arguments as DWM's, whatever the body's list holds.
+        if (const Stand* stand = StandFor(name)) {
             RetireLinkedShaders();
             copy.librarySize = sizeof(kLensLibrary);
             copy.library = kLensLibrary;
-            copy.function = kLensFunction;
+            copy.function = stand->lens;
             std::memcpy(body, &copy, sizeof(copy));
             flags |= lumen::dwm::kLensReplaced;
-            if (IsOurs(self)) flags |= lumen::dwm::kLensMarked;
+            if (OursFor(self)) flags |= lumen::dwm::kLensMarked;
         }
     }
     LogKernel(WatchKind::KernelLens, self, body, subgraph | flags, _ReturnAddress());
@@ -618,22 +655,28 @@ StartResult Probe(const Handshake& handshake) {
         }
         watchEntries[w] = entry;
     }
-    // The lens retires the seven-tap cache's shaders: its slot must be in
-    // dwmcore.dll's writable data.
-    ShaderMap* const* lensCache = nullptr;
+    // The lens retires its kernels' caches' shaders: s_rgspCache must be in
+    // dwmcore.dll's writable data. Each lens kernel is X7 or Max, or none.
+    ShaderMap* const* lensCaches = nullptr;
     for (const Watch& watch : handshake.watches) {
         if (watch.kind != WatchKind::KernelLens) continue;
         const uintptr_t caches = image.base + handshake.lens.caches;
         const size_t bytes = kKernelCaches * sizeof(void*);
         if (!handshake.lens.caches) return BadWatch(6);
-        if (handshake.lens.rows != kLensRows) return BadWatch(7);
+        int kernels = 0;
+        for (const lumen::dwm::LensKernel& kernel : handshake.lens.kernels) {
+            if (!kernel.rows) continue;
+            if (!IsX7(kernel.rows) && !IsMax(kernel.rows)) return BadWatch(7);
+            ++kernels;
+        }
+        if (!kernels) return BadWatch(7);
         if (!HasProtection(image, caches, bytes, PAGE_READWRITE) &&
             !HasProtection(image, caches, bytes, PAGE_WRITECOPY)) {
             MEMORY_BASIC_INFORMATION page{};
             VirtualQuery(reinterpret_cast<void*>(caches), &page, sizeof(page));
             return BadWatch(8 | (page.Protect & 0xFFF) << 8 | (page.Type >> 16 & 0xFF) << 20);
         }
-        lensCache = reinterpret_cast<ShaderMap* const*>(caches) + kLensRows;
+        lensCaches = reinterpret_cast<ShaderMap* const*>(caches);
     }
 
     Unprobe();
@@ -667,7 +710,7 @@ StartResult Probe(const Handshake& handshake) {
     g_lens = handshake.lens;
     // Retiring is once per DWM process, never undone: a second pass would
     // invert the retired keys back.
-    g_lensCache = lensCache;
+    g_caches = lensCaches;
     for (int w = 0; w < kMaxWatches; ++w) {
         if (!watchEntries[w]) continue;
         const uint64_t original = *watchEntries[w];
@@ -691,7 +734,7 @@ StartResult Probe(const Handshake& handshake) {
     }
     g_lumenWatch.linkFailures = 0;
     g_lumenWatch.linkText[0] = 0;
-    const bool linker = lensCache && WatchLinker();
+    const bool linker = lensCaches && WatchLinker();
     g_lumenWatch.active = static_cast<uint32_t>(g_watchPatchCount + (linker ? 1 : 0));
     return StartResult::Ok;
 }

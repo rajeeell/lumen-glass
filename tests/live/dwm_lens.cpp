@@ -7,11 +7,12 @@
 // DWM twice: once so that DWM links its blur shaders again with the lens in
 // place, and once at the end to leave DWM as it was.
 //
-//   lumen_dwm_lens --symbols <folder with dwmcore.pdb> --taps <rows>,<offset>,<weight>
+//   lumen_dwm_lens --symbols <folder with dwmcore.pdb> --taps <rows>,<offset>,<weight> [--taps ...]
 //                  [--band <texels>] [--bend <texels>] [--radius <texels>] [--inset <texels>] [--debug 1|2]
 //
-// --taps names our glass's blur kernel by its first tap row, as
-// lumen_dwm_probe --watch prints it. lumen-dwm.dll must be in the same
+// --taps names one of our glass's blur kernels by its first tap row, as
+// lumen_dwm_probe --watch prints it: up to two, such as the taskbar's (seven
+// rows) and Start's (nine). lumen-dwm.dll must be in the same
 // folder; the screenshots are written there.
 
 #include <windows.h>
@@ -193,10 +194,12 @@ int wmain(int argc, wchar_t** argv) {
     lens.band = 16.0f;
     lens.bend = 10.0f;
     lens.radius = 8.0f;
+    int kernels = 0;
     for (int i = 1; i < argc; ++i) {
         if (std::wcscmp(argv[i], L"--symbols") == 0 && i + 1 < argc) symbolFolder = argv[++i];
-        if (std::wcscmp(argv[i], L"--taps") == 0 && i + 1 < argc) {
-            swscanf_s(argv[++i], L"%u,%f,%f", &lens.rows, &lens.offset, &lens.weight);
+        if (std::wcscmp(argv[i], L"--taps") == 0 && i + 1 < argc && kernels < kLensKernels) {
+            LensKernel& kernel = lens.kernels[kernels++];
+            swscanf_s(argv[++i], L"%u,%f,%f", &kernel.rows, &kernel.offset, &kernel.weight);
         }
         if (std::wcscmp(argv[i], L"--band") == 0) lens.band = NumberAfter(i, argc, argv);
         if (std::wcscmp(argv[i], L"--bend") == 0) lens.bend = NumberAfter(i, argc, argv);
@@ -204,13 +207,17 @@ int wmain(int argc, wchar_t** argv) {
         if (std::wcscmp(argv[i], L"--inset") == 0) lens.inset = NumberAfter(i, argc, argv);
         if (std::wcscmp(argv[i], L"--debug") == 0) lens.debug = NumberAfter(i, argc, argv);
     }
-    if (symbolFolder.empty() || lens.rows == 0) {
-        std::wprintf(L"Usage: lumen_dwm_lens --symbols <folder> --taps <rows>,<offset>,<weight> [--band n] [--bend n]"
-                     L" [--radius n] [--inset n] [--debug 1|2]\n");
+    if (symbolFolder.empty() || kernels == 0) {
+        std::wprintf(L"Usage: lumen_dwm_lens --symbols <folder> --taps <rows>,<offset>,<weight> [--taps ...]"
+                     L" [--band n] [--bend n] [--radius n] [--inset n] [--debug 1|2]\n");
         return 2;
     }
-    std::wprintf(L"lens: %u rows, first row %.4f / %.4f; band %.1f, bend %.1f, radius %.1f, inset %.1f texels%ls\n",
-                 lens.rows, lens.offset, lens.weight, lens.band, lens.bend, lens.radius, lens.inset,
+    for (const LensKernel& kernel : lens.kernels) {
+        if (!kernel.rows) continue;
+        std::wprintf(L"lens kernel: %u rows, first row %.4f / %.4f\n", kernel.rows, kernel.offset, kernel.weight);
+    }
+    std::wprintf(L"lens: band %.1f, bend %.1f, radius %.1f, inset %.1f texels%ls\n", lens.band, lens.bend,
+                 lens.radius, lens.inset,
                  lens.debug == 1 ? L"; showing the mapping" : lens.debug == 2 ? L"; taps spread four times" : L"");
     // Screenshots: <shot>-before-*.bmp, then <shot>-*.bmp with the lens on.
     const std::wstring prefix = lens.debug == 1 ? L"debug" : lens.debug == 2 ? L"spread" : L"lens";
@@ -234,9 +241,13 @@ int wmain(int argc, wchar_t** argv) {
                                         : std::nullopt;
     Check(slot.has_value(), L"found CCustomKernelEffect::GetSubgraphShaderLinkingBody, entry " +
                                 std::to_wstring(slot.value_or(0)));
-    // The lens kernel stands in for the seven-tap kernel only; with other taps
-    // (development checks such as --debug 2) the constants alone change.
-    const bool swapsKernel = lens.rows == 7;
+    // The lens kernels stand in for DWM's seven-tap and Max kernels only; with
+    // other taps (development checks such as --debug 2) the constants alone
+    // change.
+    bool swapsKernel = false;
+    for (const LensKernel& kernel : lens.kernels) {
+        swapsKernel |= kernel.rows == 7 || (kernel.rows >= 9 && kernel.rows <= kLensMaxRows);
+    }
     if (swapsKernel) {
         handshake.watches[0] = {WatchKind::KernelLens, table.value_or(0), slot.value_or(0), function.value_or(0)};
     }
@@ -327,14 +338,21 @@ int wmain(int argc, wchar_t** argv) {
                   {L"after the restart", L"taskbar, Start, quick settings"});
     std::wprintf(L"\nwatches active: %u\n", log->active);
     if (log->linkText[0]) std::wprintf(L"last linker error:\n%.2048hs\n", log->linkText);
-    uint32_t marked = 0;
-    for (uint32_t i = 0; i < std::min<uint32_t>(static_cast<uint32_t>(log->written), kWatchEntries); ++i) {
-        const WatchEntry& e = log->entries[i];
-        if (e.kind == WatchKind::KernelConstants && (e.argument & kLensMarked)) ++marked;
+    // Constants are as many rows as the kernel has, up to eight; a kernel of
+    // more uploads all 128.
+    for (const LensKernel& kernel : lens.kernels) {
+        if (!kernel.rows) continue;
+        const uint32_t uploaded = kernel.rows <= 8 ? kernel.rows : 128;
+        uint32_t marked = 0;
+        for (uint32_t i = 0; i < std::min<uint32_t>(static_cast<uint32_t>(log->written), kWatchEntries); ++i) {
+            const WatchEntry& e = log->entries[i];
+            if (e.kind == WatchKind::KernelConstants && (e.argument & kLensMarked) && e.count == uploaded) ++marked;
+        }
+        Check(marked > 0, L"the lens went into the constants of our " + std::to_wstring(kernel.rows) +
+                              L"-row blur kernels " + std::to_wstring(marked) + L" times");
     }
-    Check(marked > 0, L"the lens went into the constants of our blur kernels " + std::to_wstring(marked) + L" times");
     if (swapsKernel) Check((log->retired & kCacheRetired) != 0, L"retired " + std::to_wstring(log->retired & ~kCacheRetired) +
-                                                   L" seven-tap shaders DWM linked before the lens was in");
+                                                   L" shaders DWM linked before the lens was in");
 
     handshake.mode = Mode::Unprobe;
     Check(LoadAndStart(dwm, module, handshake).Ok(), L"lens hook off");
