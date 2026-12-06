@@ -174,7 +174,8 @@ two). Repeated crashes are worse. So:
    [What the probe found](#what-the-probe-found),
    [How DWM builds the blur](#how-dwm-builds-the-blur) and
    [The lens, as built](#the-lens-as-built). The lens is drawn on the
-   taskbar's glass. Next: Start and the flyouts (their nine-tap kernel).
+   taskbar, Start and the flyouts. Next: the look (specular rim and
+   dispersion), then the controller loads the lens.
 3. **Refraction.** The pass: lens, dispersion and specular, with a
    `Refraction` setting for strength. The controller starts the host: the
    UAC prompt and the scheduled task. Pixel tests on the taskbar, Start and
@@ -337,14 +338,18 @@ lens into DWM's blur for one run and takes screenshots. It restarts DWM, so
 that DWM links its blur shaders again, and loads the module with two watches:
 
 - **`GetSubgraphShaderLinkingBody`** (the `ICompiledEffect` table, entry 3).
-  Every body that names `SymmetricKernelX7` gets our library and
-  `LumenKernelX7` instead. All seven-tap kernels of a layout share one linked
-  shader, so the lens kernel is exactly DWM's blur unless a kernel's own
-  constants turn the lens on.
+  Every body that names `SymmetricKernelX7` or `SymmetricKernelMax` gets our
+  library and `LumenKernelX7` or `LumenKernelMax` instead. All kernels of a
+  layout and tap count share one linked shader, so the lens kernels are
+  exactly DWM's blur unless a kernel's own constants turn the lens on.
 - **`FillConstantBuffer`** (the `IEffectInstance` table, entry 9). DWM calls
   it for every kernel it draws, every frame. For kernels whose tap rows are
-  our glass's (`--taps`), the module writes the lens into the rows' unused
-  fourth components.
+  our glass's (`--taps`, up to two kinds), the module writes the lens into
+  rows the kernel does not read. A seven-row kernel's rows have an unused
+  fourth component, which carries the marker and the shape. A `Max` kernel
+  keeps its row count in row 0's fourth component and DWM uploads all 128 of
+  its rows, so the lens goes in rows 126 and 127, and a `Max` kernel of ours
+  may have 9 to 126 rows.
 
 What it took, on 10.0.26100.9278:
 
@@ -368,11 +373,14 @@ What it took, on 10.0.26100.9278:
   log each call's result and the linker's error text. That is how the
   suffix showed up.
 
-The result: DWM draws the taskbar's glass with the lens kernel, and its
-ends pull in the backdrop from beyond the edge. Start is drawn by
-`SymmetricKernelMax` (nine rows), not by our glass's kernel, so the lens is
-not on it yet; a nine-row kernel keeps its row count in row 0's fourth
-component, so its marker must go in rows the kernel does not use.
+- **The `Max` kernels are DWM's, unmarked.** `SymmetricKernelMax` draws
+  most acrylic on screen, not only ours, so before the swap went live the
+  six lens variants were drawn against DWM's own six with WARP, over 1 to 20
+  taps: the outputs differ by at most 3e-7.
+
+The result: DWM draws the taskbar's glass with `LumenKernelX7MM`, and Start,
+its side panel and quick settings with `LumenKernelMaxMM` (nine rows). The
+lens bends the backdrop along their edges and rounded corners.
 
 ## Open questions
 
