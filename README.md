@@ -68,6 +68,7 @@ No tool can change how an app draws its own content.
 - [Configuration](docs/CONFIGURATION.md)
 - [Testing](docs/TESTING.md)
 - [Explorer module](docs/EXPLORER.md)
+- [Shell surfaces](docs/SURFACES.md)
 - [Releasing](docs/RELEASING.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)

@@ -29,7 +29,17 @@ feedback; open an issue to discuss anything here.
 - [x] Start menu, with its own crash guard
 - [x] Quick settings, notification center and pop-up notifications, each
       with its own crash guard
-- [ ] Context menus
+- [ ] The rest of the shell, so the glass is the same everywhere (which
+      surface takes which route: [SURFACES.md](SURFACES.md))
+  - [ ] Refraction on every surface drawn with the shell's acrylic: the
+        volume pop-up, Search, jump lists, the Win+X menu, Alt+Tab, Task
+        View and window previews
+  - [ ] Tint and edge lighting on the XAML surfaces in Explorer: window
+        previews, Alt+Tab, Task View and the Win+X menu
+  - [ ] Widgets (WinUI 3 in its own process; refraction through its own
+        blur kernel)
+  - [ ] Context menus: the XAML ones in Explorer, and classic (Win32)
+        menus, which have no blur behind them yet
 
 ## 0.3 — App windows
 
