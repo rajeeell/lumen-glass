@@ -15,9 +15,10 @@
 namespace lumen::dwm {
 
 inline constexpr uint32_t kHandshakeMagic = 0x57444C4C; // "LLDW"
-inline constexpr uint32_t kHandshakeVersion = 2;
+inline constexpr uint32_t kHandshakeVersion = 3;
 inline constexpr char kStartExport[] = "LumenDwmStart";
 inline constexpr char kProbeExport[] = "LumenDwmProbe";
+inline constexpr char kWatchExport[] = "LumenDwmWatch";
 
 // A DLL of DWM's that the module works with, and the build of it that the
 // host prepared for. udwm.dll and dwmcore.dll, in that order.
@@ -32,9 +33,59 @@ inline constexpr int kDwmcore = 1;
 
 enum class Mode : uint32_t {
     Check = 0,   // check the builds; change nothing
-    Probe = 1,   // also count calls through the listed tables (see below)
+    Probe = 1,   // also count calls through the listed tables, and watch the listed functions (see below)
     Unprobe = 2, // put the tables back as they were
 };
+
+// Watching, the probe's other half: single table entries pointed at a
+// function of the module's that calls the original and then logs what it
+// returned. Each kind is one function of dwmcore.dll that the module knows.
+enum class WatchKind : uint32_t {
+    None = 0,
+    KernelBody = 1,      // CCustomKernelEffect::GetSubgraphShaderLinkingBody (ICompiledEffect table)
+    BlurSetProperty = 2, // CGaussianBlurEffect::SetProperty
+    // GetSubgraphShaderLinkingBody again, and it also hands DWM the lens
+    // kernel in place of SymmetricKernelX7 (see Lens).
+    KernelLens = 3,
+    // CCustomKernelEffect::FillConstantBuffer (IEffectInstance table): marks
+    // our kernels in the constants DWM uploads for them, where the lens
+    // kernel reads the lens (see Lens).
+    KernelConstants = 4,
+    // Not a table entry of dwmcore.dll's: with KernelLens, the module also
+    // logs DWM's calls into the HLSL linker (d3dcompiler_47.dll), what each
+    // returned and the linker's error text (see WatchLog::linkText).
+    Link = 5,
+};
+inline constexpr int kMaxWatches = 4;
+inline constexpr int kWatchKinds = 6; // None and the five kinds
+
+struct Watch {
+    WatchKind kind = WatchKind::None;
+    uint32_t table = 0;    // table address in dwmcore.dll, relative to its base
+    uint32_t slot = 0;     // entry in it
+    uint32_t function = 0; // where the entry must point now, relative to dwmcore.dll's base
+};
+
+// The lens, for WatchKind::KernelLens. Our glass's blur kernels are known by
+// their taps, which follow from its blur strength: this many rows, and this
+// first row (its offset along either axis, in texels, and its weight). The
+// shape is in texels of the texture the kernel reads (see lens_kernel.hlsl).
+struct Lens {
+    uint32_t rows = 0;
+    float offset = 0;
+    float weight = 0;
+    float band = 0;
+    float bend = 0;
+    float radius = 0;
+    float inset = 0;
+    float debug = 0; // 1: our kernels show the mapping instead (see lens_kernel.hlsl)
+    // CCustomKernelEffect::s_rgspCache, relative to dwmcore.dll's base: DWM's
+    // linked blur shaders, one cache per tap count. DWM links its seven-tap
+    // shader in its first frames, before the module is in; the module retires
+    // what that cache holds, once, so DWM links the lens kernel instead.
+    uint32_t caches = 0;
+};
+inline constexpr uint32_t kKernelCaches = 9; // s_rgspCache's length: up to eight taps, and the rest
 
 // The probe, a development tool for finding the code that draws our glass:
 // every entry of a C++ virtual function table in dwmcore.dll is pointed at a
@@ -55,6 +106,8 @@ struct Handshake {
     // dwmcore.dll is built without type information, so its tables sit back to
     // back and their ends cannot be seen in memory.
     uint32_t probeSlots[kMaxProbes] = {};
+    Watch watches[kMaxWatches];
+    Lens lens;
 };
 
 enum class StartResult : uint32_t {
@@ -64,6 +117,48 @@ enum class StartResult : uint32_t {
     MissingModule,    // a DLL is not loaded in DWM
     Unsupported,      // dwmcore.dll is built in a way the probe cannot work with: nothing changed
     BadTable,         // a probe table is not a function table in dwmcore.dll: nothing changed
+    BadWatch,         // a watched entry is not where, or not what, the host said: nothing changed
+};
+
+// One logged call of a watched function.
+struct WatchEntry {
+    WatchKind kind;
+    // KernelBody, KernelLens: the subgraph, plus kLensReplaced and kLensMarked;
+    // BlurSetProperty: the property; Link: the call's HRESULT
+    uint32_t argument;
+    uint64_t object;    // the object the function ran on
+    uint32_t caller;    // return address, relative to dwmcore.dll's base (0 if outside it)
+    uint32_t count;     // KernelBody: rows in the kernel's tap table; BlurSetProperty: the value's type;
+                        // Link: which call (1 Link, 2 UseLibrary, 3 CallFunction, 4 CreateModuleInstance,
+                        // 5 CreateInstance)
+    float values[8];    // KernelBody: the first two rows; BlurSetProperty: the value's first four floats
+    char name[24];      // KernelBody: the HLSL function the body names; Link: the function, namespace or target
+};
+static_assert(sizeof(WatchEntry) == 80);
+inline constexpr uint32_t kLensReplaced = 0x10000; // the body now names the lens kernel
+inline constexpr uint32_t kLensMarked = 0x20000;   // and this kernel is ours: the lens is on
+// KernelLens also notes the body's argument count (bits 24 to 27) and shader
+// profile (bits 20 to 23).
+
+// What watching has seen, exported by the module as LumenDwmWatch: a ring of
+// the latest calls. `written` counts every call logged; entry i is at
+// entries[i % kWatchEntries].
+inline constexpr uint32_t kWatchEntries = 4096;
+inline constexpr uint32_t kCacheRetired = 0x80000000;
+struct WatchLog {
+    volatile long written;
+    uint32_t active;  // watches in place now
+    uint32_t retired; // KernelLens: linked shaders retired from the seven-tap cache, plus kCacheRetired once done
+    // Why the last Probe refused its watches (0: it did not): 1 unknown kind,
+    // 2 a kind twice, 3 two kinds on one entry, 4 an entry not as the host
+    // said, 5 an entry in a probed table, 6 no cache table, 7 a lens of other
+    // than seven taps, 8 the cache table not in writable data (bits 8 to 19:
+    // its protection, 20 to 27: its type's high bits).
+    uint32_t refused;
+    uint64_t calls[kWatchKinds]; // by kind
+    WatchEntry entries[kWatchEntries];
+    uint32_t linkFailures; // Link: failed linker calls
+    char linkText[2048];   // Link: the error text of the last that gave one
 };
 
 // What the probe has seen, exported by the module as LumenDwmProbe. The

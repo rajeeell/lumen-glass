@@ -169,10 +169,12 @@ two). Repeated crashes are worse. So:
 1. **Host and an empty module** (done). The host, the build check, loading a
    module that hooks nothing, and the crash guard. Tested on DWM's memory and
    handles with the module loaded, and DWM restarts and crashes.
-2. **Find the glass** (in progress). Symbol download and resolution, and the
-   probe, are built; see [What the probe found](#what-the-probe-found) and
-   [How DWM builds the blur](#how-dwm-builds-the-blur). Next: recognise our
-   brushes' kernel effects, still without changing any pixel.
+2. **Find the glass** (in progress). Symbol download and resolution, the
+   probe, and the lens trial are built; see
+   [What the probe found](#what-the-probe-found),
+   [How DWM builds the blur](#how-dwm-builds-the-blur) and
+   [The lens, as built](#the-lens-as-built). The lens is drawn on the
+   taskbar's glass. Next: Start and the flyouts (their nine-tap kernel).
 3. **Refraction.** The pass: lens, dispersion and specular, with a
    `Refraction` setting for strength. The controller starts the host: the
    UAC prompt and the scheduled task. Pixel tests on the taskbar, Start and
@@ -289,7 +291,8 @@ opens and closes Start, quick settings and the notification center, each for
 Read from `dwmcore.dll` on disk (10.0.26100.9278), without touching DWM.
 
 - **The pieces are HLSL libraries inside `dwmcore.dll`.** It holds 13
-  compiled function libraries (`lib_4_0`, each with a Direct3D 9 fallback).
+  compiled function libraries (`lib_4_0`; the blur's has no Direct3D 9
+  fallback).
   The blur's are `SymmetricKernelX1` to `X8` and `SymmetricKernelMax`, each
   also in `MM` and `CC` forms that take one more input. The rest are colour
   conversions, sampling, lighting, shadows and gradients.
@@ -313,28 +316,70 @@ Read from `dwmcore.dll` on disk (10.0.26100.9278), without touching DWM.
   (`CCustomKernelEffect::s_rgspCache`, nine of them). The cache key comes from
   the linking configuration: input formats and sampling. So two kernels with
   the same number of taps share one linked shader, whatever their bodies.
-  A kernel with a body of ours needs its own cache, or DWM would draw other
-  blurs with our lens, or ours without it.
+  So a body of ours must be exactly DWM's blur for every kernel but ours.
 
 So the renderer's job for one glass brush is, when its graph is built:
 
 1. Recognise the brush's kernel effects as ours.
-2. Point their body at a library of ours with the same signature
-   ([`src/dwm/shaders/lens_kernel.hlsl`](../src/dwm/shaders/lens_kernel.hlsl),
-   a prototype that compiles to the same shape). Its last two constant rows
-   carry the lens: the glass's rectangle and the corner radius, band and
-   bend. It bends the sampling position, then blurs as DWM does.
-3. Give them a cache of their own.
+2. Point their body at a library of ours with the same signatures
+   ([`src/dwm/shaders/lens_kernel.hlsl`](../src/dwm/shaders/lens_kernel.hlsl)).
+   The tap rows' unused fourth components carry the lens: a marker, then
+   the band, bend, corner radius and inset. It bends the sampling position,
+   then blurs as DWM does; unmarked, it is DWM's blur.
 
-Step 1 is still open: the effects are made inside the builder, which is not
-reached through a function table, so it needs either a patch to the code
-itself or a way to find the objects after they are made.
+Both are built: see [The lens, as built](#the-lens-as-built).
+
+## The lens, as built
+
+The lens trial (`tests/live/dwm_lens.cpp`, see
+[TESTING.md](TESTING.md#the-lens-trial)) is a development tool: it puts the
+lens into DWM's blur for one run and takes screenshots. It restarts DWM, so
+that DWM links its blur shaders again, and loads the module with two watches:
+
+- **`GetSubgraphShaderLinkingBody`** (the `ICompiledEffect` table, entry 3).
+  Every body that names `SymmetricKernelX7` gets our library and
+  `LumenKernelX7` instead. All seven-tap kernels of a layout share one linked
+  shader, so the lens kernel is exactly DWM's blur unless a kernel's own
+  constants turn the lens on.
+- **`FillConstantBuffer`** (the `IEffectInstance` table, entry 9). DWM calls
+  it for every kernel it draws, every frame. For kernels whose tap rows are
+  our glass's (`--taps`), the module writes the lens into the rows' unused
+  fourth components.
+
+What it took, on 10.0.26100.9278:
+
+- **DWM calls the body's function with a suffix.** The body names the base
+  function; DWM calls it as is, or with `MM` (reads past the edge mirrored)
+  or `CC` (clamped), and those two take the source's rectangle in the
+  texture as a third input. The taskbar's glass links `...X7MM`. A library
+  without the variant DWM wants fails to link (`X9007: prototype is not
+  found`), and DWM draws nothing for that blur and tries again every frame.
+  So the lens library exports all three, each matching DWM's addressing.
+- **Kernels link for `ps_4_0` only.** The blur library has no Direct3D 9
+  blobs, and every kernel body carries profile 2. DWM links other shaders
+  for `ps_4_0_level_9_3`.
+- **The source rectangle is the glass.** The lens takes the `MM`/`CC`
+  rectangle as the glass's bounds. DWM blurs at half the screen's
+  resolution, so one texel is two pixels.
+- **The linker is watched too.** With the lens on, the module makes a
+  linker, a linking graph and a module of its own in DWM, and points the
+  shared function tables of `d3dcompiler_47.dll` (`Link`, `UseLibrary`,
+  `CallFunction`, `CreateModuleInstance`, `CreateInstance`) at hooks that
+  log each call's result and the linker's error text. That is how the
+  suffix showed up.
+
+The result: DWM draws the taskbar's glass with the lens kernel, and its
+ends pull in the backdrop from beyond the edge. Start is drawn by
+`SymmetricKernelMax` (nine rows), not by our glass's kernel, so the lens is
+not on it yet; a nine-row kernel keeps its row count in row 0's fourth
+component, so its marker must go in rows the kernel does not use.
 
 ## Open questions
 
 - Whether the effect's parameters are reachable where the backdrop is
   rendered (stage 2), or the tag must travel another way.
-- How DWM's own blur cache interacts with a pass that reads outside the
-  glass's bounds; the lens samples a few pixels beyond the edge.
+- What the lens should show beyond the glass's edge. It samples past the
+  source rectangle, which DWM's `MM` addressing mirrors back inside; a
+  larger source rectangle would show the real backdrop there.
 - HDR and colour-managed displays: the pass must work in DWM's working colour
   space.

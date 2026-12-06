@@ -389,6 +389,8 @@ std::wstring Describe(const LoadOutcome& outcome) {
         return how + L"cannot probe: dwmcore.dll uses eXtended Flow Guard";
     case StartResult::BadTable:
         return how + L"cannot probe: a table is not a function table in dwmcore.dll";
+    case StartResult::BadWatch:
+        return how + L"cannot watch: an entry is not the function the symbols name";
     }
     return how + L"returned " + std::to_wstring(outcome.start);
 }

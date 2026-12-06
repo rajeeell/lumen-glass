@@ -1,0 +1,348 @@
+// Copyright 2026 The Lumen Glass Authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The lens trial (docs/DWM.md): turns the lens kernel on inside DWM and takes
+// screenshots of the taskbar, Start and quick settings before and after. Run
+// it elevated, with Lumen Glass running and nothing unsaved open. It restarts
+// DWM twice: once so that DWM links its blur shaders again with the lens in
+// place, and once at the end to leave DWM as it was.
+//
+//   lumen_dwm_lens --symbols <folder with dwmcore.pdb> --taps <rows>,<offset>,<weight>
+//                  [--band <texels>] [--bend <texels>] [--radius <texels>] [--inset <texels>] [--debug 1|2]
+//
+// --taps names our glass's blur kernel by its first tap row, as
+// lumen_dwm_probe --watch prints it. lumen-dwm.dll must be in the same
+// folder; the screenshots are written there.
+
+#include <windows.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cwchar>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "dwm/injector.h"
+#include "dwm/symbols.h"
+#include "dwm_tools.h"
+#include "win/unique_handle.h"
+
+using namespace lumen;
+using namespace lumen::dwm;
+using namespace lumen::dwm::tools;
+
+namespace {
+
+int g_failures = 0;
+
+void Check(bool ok, const std::wstring& what) {
+    std::wprintf(L"%ls  %ls\n", ok ? L"PASS" : L"FAIL", what.c_str());
+    if (!ok) ++g_failures;
+}
+
+// Saves the whole screen as a 24-bit BMP.
+bool Screenshot(const std::wstring& path) {
+    const int x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    HDC screen = GetDC(nullptr);
+    HDC memory = CreateCompatibleDC(screen);
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = height; // bottom-up, as BMP files are
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 24;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    bool ok = false;
+    if (bitmap) {
+        HGDIOBJ old = SelectObject(memory, bitmap);
+        ok = BitBlt(memory, 0, 0, width, height, screen, x, y, SRCCOPY | CAPTUREBLT) != FALSE;
+        GdiFlush();
+        SelectObject(memory, old);
+        const DWORD stride = ((static_cast<DWORD>(width) * 3 + 3) & ~3u);
+        const DWORD imageBytes = stride * static_cast<DWORD>(height);
+        BITMAPFILEHEADER file{};
+        file.bfType = 0x4D42; // "BM"
+        file.bfOffBits = sizeof(file) + sizeof(info.bmiHeader);
+        file.bfSize = file.bfOffBits + imageBytes;
+        info.bmiHeader.biSizeImage = imageBytes;
+        if (ok) {
+            UniqueHandle out(CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr));
+            DWORD written = 0;
+            ok = out.Get() != INVALID_HANDLE_VALUE && WriteFile(out.Get(), &file, sizeof(file), &written, nullptr) &&
+                 WriteFile(out.Get(), &info.bmiHeader, sizeof(info.bmiHeader), &written, nullptr) &&
+                 WriteFile(out.Get(), bits, imageBytes, &written, nullptr);
+        }
+        DeleteObject(bitmap);
+    }
+    DeleteDC(memory);
+    ReleaseDC(nullptr, screen);
+    return ok;
+}
+
+// The taskbar, then Start, then quick settings, each in a screenshot.
+// Makes the pattern the foreground window. Windows hides the taskbar while a
+// full-screen window is in front, and the window in front when the tool
+// starts may be one; the pattern is a pixel short of full-screen. The tool
+// is not in front, so it borrows the foreground thread's input to be let.
+void FrontPattern(HWND pattern) {
+    if (!pattern) return;
+    const DWORD front = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
+    const DWORD own = GetCurrentThreadId();
+    const bool attached = front && front != own && AttachThreadInput(own, front, TRUE);
+    SetForegroundWindow(pattern);
+    if (attached) AttachThreadInput(own, front, FALSE);
+    Sleep(1500); // the taskbar comes back
+}
+
+void ShootSurfaces(const std::wstring& folder, const wchar_t* prefix, HWND pattern) {
+    const std::wstring base = folder + L"\\" + prefix;
+    FrontPattern(pattern);
+    Check(Screenshot(base + L"-taskbar.bmp"), std::wstring(prefix) + L": taskbar");
+    Key({VK_LWIN});
+    Sleep(2500);
+    Check(Screenshot(base + L"-start.bmp"), std::wstring(prefix) + L": Start");
+    Key({VK_ESCAPE});
+    Sleep(1500);
+    Key({VK_LWIN, 'A'});
+    Sleep(2500);
+    Check(Screenshot(base + L"-quick.bmp"), std::wstring(prefix) + L": quick settings");
+    Key({VK_ESCAPE});
+    Sleep(1500);
+}
+
+float NumberAfter(int& i, int argc, wchar_t** argv) { return i + 1 < argc ? std::wcstof(argv[++i], nullptr) : 0.0f; }
+
+// A full-screen pattern of coloured stripes and a grid behind the shell, so
+// that bending shows as kinks in straight lines.
+LRESULT CALLBACK PatternProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_PAINT) {
+        PAINTSTRUCT paint{};
+        HDC dc = BeginPaint(window, &paint);
+        RECT client{};
+        GetClientRect(window, &client);
+        FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+        const COLORREF colours[] = {RGB(230, 40, 40), RGB(250, 180, 0), RGB(40, 170, 60),
+                                    RGB(20, 120, 230), RGB(140, 50, 200), RGB(20, 20, 20)};
+        for (int x = 0, i = 0; x < client.right; x += 48, ++i) {
+            HBRUSH brush = CreateSolidBrush(colours[i % std::size(colours)]);
+            RECT stripe{x, 0, x + 24, client.bottom};
+            FillRect(dc, &stripe, brush);
+            DeleteObject(brush);
+        }
+        for (int y = 0; y < client.bottom; y += 32) {
+            RECT line{0, y, client.right, y + 3};
+            FillRect(dc, &line, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        }
+        EndPaint(window, &paint);
+        return 0;
+    }
+    if (message == WM_DESTROY) {
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+// Puts the pattern above every ordinary window without activating it: in the
+// topmost band and straight back out, which leaves it first below that band
+// (and so below the taskbar).
+void RaisePattern(HWND window) {
+    const UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, flags);
+    SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+}
+
+DWORD WINAPI PatternThread(void*) {
+    WNDCLASSW type{};
+    type.lpfnWndProc = PatternProc;
+    type.hInstance = GetModuleHandleW(nullptr);
+    type.lpszClassName = L"LumenGlass.LensPattern";
+    type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    RegisterClassW(&type);
+    // One pixel short of the screen: an active window that
+    // covers it all counts as full-screen, and Windows hides the taskbar. It
+    // is made active only to shoot the taskbar (FrontPattern).
+    HWND window = CreateWindowExW(WS_EX_TOOLWINDOW, type.lpszClassName, L"Lens pattern", WS_POPUP,
+                                  GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN),
+                                  GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN) - 1,
+                                  nullptr, nullptr, type.hInstance, nullptr);
+    if (!window) return 1;
+    ShowWindow(window, SW_SHOWNOACTIVATE);
+    RaisePattern(window);
+    MSG message{};
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) DispatchMessageW(&message);
+    return 0;
+}
+
+} // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    // In physical pixels: scaled for DPI, the pattern a pixel short of the
+    // screen can round up to all of it, which Windows takes for full-screen.
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    std::wstring symbolFolder;
+    Lens lens;
+    lens.band = 16.0f;
+    lens.bend = 10.0f;
+    lens.radius = 8.0f;
+    for (int i = 1; i < argc; ++i) {
+        if (std::wcscmp(argv[i], L"--symbols") == 0 && i + 1 < argc) symbolFolder = argv[++i];
+        if (std::wcscmp(argv[i], L"--taps") == 0 && i + 1 < argc) {
+            swscanf_s(argv[++i], L"%u,%f,%f", &lens.rows, &lens.offset, &lens.weight);
+        }
+        if (std::wcscmp(argv[i], L"--band") == 0) lens.band = NumberAfter(i, argc, argv);
+        if (std::wcscmp(argv[i], L"--bend") == 0) lens.bend = NumberAfter(i, argc, argv);
+        if (std::wcscmp(argv[i], L"--radius") == 0) lens.radius = NumberAfter(i, argc, argv);
+        if (std::wcscmp(argv[i], L"--inset") == 0) lens.inset = NumberAfter(i, argc, argv);
+        if (std::wcscmp(argv[i], L"--debug") == 0) lens.debug = NumberAfter(i, argc, argv);
+    }
+    if (symbolFolder.empty() || lens.rows == 0) {
+        std::wprintf(L"Usage: lumen_dwm_lens --symbols <folder> --taps <rows>,<offset>,<weight> [--band n] [--bend n]"
+                     L" [--radius n] [--inset n] [--debug 1|2]\n");
+        return 2;
+    }
+    std::wprintf(L"lens: %u rows, first row %.4f / %.4f; band %.1f, bend %.1f, radius %.1f, inset %.1f texels%ls\n",
+                 lens.rows, lens.offset, lens.weight, lens.band, lens.bend, lens.radius, lens.inset,
+                 lens.debug == 1 ? L"; showing the mapping" : lens.debug == 2 ? L"; taps spread four times" : L"");
+    // Screenshots: <shot>-before-*.bmp, then <shot>-*.bmp with the lens on.
+    const std::wstring prefix = lens.debug == 1 ? L"debug" : lens.debug == 2 ? L"spread" : L"lens";
+
+    std::wstring error;
+    Check(IsElevated() && EnableDebugPrivilege(), L"elevated, debug privilege on");
+    if (g_failures) return 1;
+    const std::wstring folder = SecureDataFolder(error);
+    Check(!folder.empty(), L"data folder " + folder + L" " + error);
+    const std::wstring dwmcorePath = SystemPath(L"dwmcore.dll");
+    const auto symbols = Symbols::Load(dwmcorePath, symbolFolder, error);
+    Check(symbols != nullptr, L"dwmcore symbols loaded " + error);
+    if (!symbols) return 1;
+
+    Handshake handshake;
+    Check(ReadExpectedModules(handshake, error), L"builds read " + error);
+    const auto table = symbols->Rva("??_7CCustomKernelEffect@@6BICompiledEffect@Composition@UI@Windows@@@");
+    const auto function = symbols->Rva("?GetSubgraphShaderLinkingBody@CCustomKernelEffect@@UEBA?AUShaderLinkingBody@@I@Z");
+    const auto slot = table && function ? FindSlot(dwmcorePath, *table, *function,
+                                                   std::min<uint32_t>(symbols->SizeAt(*table) / 8, kSlotsPerProbe))
+                                        : std::nullopt;
+    Check(slot.has_value(), L"found CCustomKernelEffect::GetSubgraphShaderLinkingBody, entry " +
+                                std::to_wstring(slot.value_or(0)));
+    // The lens kernel stands in for the seven-tap kernel only; with other taps
+    // (development checks such as --debug 2) the constants alone change.
+    const bool swapsKernel = lens.rows == 7;
+    if (swapsKernel) {
+        handshake.watches[0] = {WatchKind::KernelLens, table.value_or(0), slot.value_or(0), function.value_or(0)};
+    }
+    const auto instanceTable = symbols->Rva(
+        "??_7CCustomKernelEffect@@6B?$CMILRefCountBaseT@UIEffectInstance@Composition@UI@Windows@@VCMilObjectDeleter@@@@@");
+    const auto fill = symbols->Rva("?FillConstantBuffer@CCustomKernelEffect@@UEBAXIIPEAX@Z");
+    const auto fillSlot =
+        instanceTable && fill
+            ? FindSlot(dwmcorePath, *instanceTable, *fill,
+                       std::min<uint32_t>(symbols->SizeAt(*instanceTable) / 8, kSlotsPerProbe))
+            : std::nullopt;
+    Check(fillSlot.has_value(),
+          L"found CCustomKernelEffect::FillConstantBuffer, entry " + std::to_wstring(fillSlot.value_or(0)));
+    handshake.watches[1] = {WatchKind::KernelConstants, instanceTable.value_or(0), fillSlot.value_or(0),
+                            fill.value_or(0)};
+    const auto caches = symbols->Rva(
+        "?s_rgspCache@CCustomKernelEffect@@0PAV?$unique_ptr@VCShaderCache@@U?$default_delete@VCShaderCache@@@std@@@std@@A");
+    Check(caches.has_value(), L"found CCustomKernelEffect::s_rgspCache");
+    lens.caches = caches.value_or(0);
+    handshake.lens = lens;
+    handshake.mode = Mode::Probe;
+
+    const std::wstring own = OwnFolder();
+    const std::wstring module = InstallModule(own + L"\\lumen-dwm.dll", folder, error);
+    Check(!module.empty(), L"module installed " + error);
+    const uintptr_t watchOffset = ExportOffset(module, kWatchExport);
+    Check(watchOffset != 0, L"the module exports its watch data");
+    Check(FindController() != nullptr, L"Lumen Glass is running (its glass is on screen)");
+    if (g_failures) return 1;
+
+    UniqueHandle patternThread(CreateThread(nullptr, 0, PatternThread, nullptr, 0, nullptr));
+    Sleep(1500);
+    const HWND pattern = FindWindowW(L"LumenGlass.LensPattern", nullptr);
+    Check(pattern != nullptr, L"test pattern on screen");
+    ShootSurfaces(own, (prefix + L"-before").c_str(), pattern);
+
+    // Restart DWM and put the lens in before DWM links its blur shaders again.
+    const DWORD old = FindDwm();
+    {
+        UniqueHandle process(OpenProcess(PROCESS_TERMINATE, FALSE, old));
+        Check(process && TerminateProcess(process.Get(), 1), L"restarted DWM");
+    }
+    DWORD dwm = 0;
+    const ULONGLONG start = GetTickCount64();
+    while (GetTickCount64() - start < 30000) {
+        const DWORD pid = FindDwm();
+        if (pid && pid != old && FindRemoteModule(pid, L"dwmcore.dll")) {
+            dwm = pid;
+            break;
+        }
+        Sleep(10);
+    }
+    Check(dwm != 0, L"new DWM up in " + std::to_wstring(GetTickCount64() - start) + L" ms");
+    if (!dwm) return 1;
+    const LoadOutcome outcome = LoadAndStart(dwm, module, handshake);
+    Check(outcome.Ok(), L"lens on: " + Describe(outcome) + L", " + std::to_wstring(GetTickCount64() - start) +
+                            L" ms after the restart");
+    const uintptr_t remoteWatch = FindRemoteModule(dwm, module) + watchOffset;
+    if (!outcome.Ok()) {
+        // The module stays in, inert: it says which check refused.
+        uint32_t head[4] = {};
+        ReadRemote(dwm, remoteWatch, head);
+        const uintptr_t dwmcore = FindRemoteModule(dwm, L"dwmcore.dll");
+        MEMORY_BASIC_INFORMATION info{};
+        UniqueHandle process(OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, dwm));
+        if (process) VirtualQueryEx(process.Get(), reinterpret_cast<void*>(dwmcore + lens.caches), &info, sizeof(info));
+        std::wprintf(L"refused: reason 0x%X; cache table at +%X: protect 0x%lX, type 0x%lX, region +%llX size %llX\n",
+                     head[3], lens.caches, info.Protect, info.Type,
+                     static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(info.BaseAddress) - dwmcore),
+                     static_cast<unsigned long long>(info.RegionSize));
+        return 1;
+    }
+
+    Sleep(8000);
+    if (pattern) {
+        RaisePattern(pattern);
+        Sleep(500);
+    }
+    long settled = 0;
+    ReadRemote(dwm, remoteWatch, settled);
+    ShootSurfaces(own, prefix.c_str(), pattern);
+    long shot = 0;
+    ReadRemote(dwm, remoteWatch, shot);
+
+    auto log = std::make_unique<WatchLog>();
+    Check(ReadRemote(dwm, remoteWatch, *log), L"read the watch log");
+    PrintWatchLog(*log, {0, static_cast<uint32_t>(settled), static_cast<uint32_t>(shot)},
+                  {L"after the restart", L"taskbar, Start, quick settings"});
+    std::wprintf(L"\nwatches active: %u\n", log->active);
+    if (log->linkText[0]) std::wprintf(L"last linker error:\n%.2048hs\n", log->linkText);
+    uint32_t marked = 0;
+    for (uint32_t i = 0; i < std::min<uint32_t>(static_cast<uint32_t>(log->written), kWatchEntries); ++i) {
+        const WatchEntry& e = log->entries[i];
+        if (e.kind == WatchKind::KernelConstants && (e.argument & kLensMarked)) ++marked;
+    }
+    Check(marked > 0, L"the lens went into the constants of our blur kernels " + std::to_wstring(marked) + L" times");
+    if (swapsKernel) Check((log->retired & kCacheRetired) != 0, L"retired " + std::to_wstring(log->retired & ~kCacheRetired) +
+                                                   L" seven-tap shaders DWM linked before the lens was in");
+
+    handshake.mode = Mode::Unprobe;
+    Check(LoadAndStart(dwm, module, handshake).Ok(), L"lens hook off");
+    std::wprintf(L"\n");
+    UniqueHandle process(OpenProcess(PROCESS_TERMINATE, FALSE, dwm));
+    Check(process && TerminateProcess(process.Get(), 1), L"restarted DWM to unload the module");
+    if (pattern) PostMessageW(pattern, WM_CLOSE, 0, 0);
+    WaitForSingleObject(patternThread.Get(), 5000);
+    std::wprintf(L"\n%ls: %d failure(s)\n", g_failures ? L"FAILED" : L"PASSED", g_failures);
+    return g_failures ? 1 : 0;
+}
