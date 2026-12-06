@@ -380,7 +380,10 @@ What it took, on 10.0.26100.9278:
 
 The result: DWM draws the taskbar's glass with `LumenKernelX7MM`, and Start,
 its side panel and quick settings with `LumenKernelMaxMM` (nine rows). The
-lens bends the backdrop along their edges and rounded corners.
+lens bends the backdrop along their edges and rounded corners. Those nine
+rows are Windows' shell acrylic, shared by nearly every shell surface, so
+the same kernel reaches the volume pop-up, Search, Alt+Tab and the others
+(see [SURFACES.md](SURFACES.md)).
 
 ### The look
 

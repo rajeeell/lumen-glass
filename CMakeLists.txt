@@ -190,12 +190,18 @@ if(LUMEN_BUILD_TESTS)
   target_link_libraries(lumen_dwm_lens PRIVATE lumen_core shell32 ole32 dbghelp winhttp pdh)
   add_dependencies(lumen_dwm_lens lumen-dwm)
 
+  # Opens the shell's surfaces one by one and records their windows and blur
+  # kernels (see docs/SURFACES.md). A development tool, not shipped.
+  add_executable(lumen_dwm_survey tests/live/dwm_survey.cpp src/dwm/injector.cpp src/dwm/symbols.cpp)
+  target_link_libraries(lumen_dwm_survey PRIVATE lumen_core shell32 ole32 dbghelp winhttp psapi)
+  add_dependencies(lumen_dwm_survey lumen-dwm)
+
   # Draws the refraction recipe over a picture, to judge and tune the lens
   # (see docs/DWM.md). A development tool, not shipped.
   add_executable(lumen_refraction_preview tools/refraction_preview.cpp)
   target_link_libraries(lumen_refraction_preview PRIVATE lumen_core windowscodecs ole32)
 
-  list(APPEND lumen_executables lumen_unit_tests lumen_soak lumen_explorer_live lumen_dwm_live lumen_dwm_probe lumen_dwm_lens lumen_refraction_preview)
+  list(APPEND lumen_executables lumen_unit_tests lumen_soak lumen_explorer_live lumen_dwm_live lumen_dwm_probe lumen_dwm_lens lumen_dwm_survey lumen_refraction_preview)
 endif()
 
 if(LUMEN_ASAN)

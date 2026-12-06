@@ -10,6 +10,12 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **Surface survey:** `lumen_dwm_survey` opens each shell surface and
+  records its windows and the blur kernels DWM draws for it. Nearly every
+  shell surface shares the blur kernel Start uses, so the lens can reach the
+  volume pop-up, Search, jump lists, the Win+X menu, Alt+Tab, Task View and
+  window previews. Widgets uses a kernel of its own, and classic context
+  menus have no blur at all. See [docs/SURFACES.md](docs/SURFACES.md).
 - **Refraction groundwork:** the design of the DWM renderer that will bend
   the backdrop at the glass's edges ([docs/DWM.md](docs/DWM.md)), and its
   lens recipe as tested code (`src/core/refraction.*`) with a preview tool,

@@ -335,7 +335,9 @@ build\Release\lumen_dwm_lens.exe --symbols <folder> --taps 7,0.6622,0.1189 --tap
 
 `--taps` names one of our glass's blur kernels by its rows and first tap
 row, as `lumen_dwm_probe --watch` prints it; give it up to twice. Seven rows
-is the taskbar's glass, nine Start's and the flyouts'. `--band`, `--bend`,
+is the taskbar's glass. Nine rows is Windows' shell acrylic, which Start,
+the flyouts and most other shell surfaces share (see
+[SURFACES.md](SURFACES.md)). `--band`, `--bend`,
 `--radius` and `--inset` shape the lens, in texels (a texel is two pixels:
 DWM blurs at half resolution), and `--dispersion` (0 to 0.99, 0.3 if not
 given) how far apart red and blue bend. `--debug 1` draws the mapping
@@ -353,6 +355,33 @@ and its CPU time (see [DWM.md](DWM.md#what-it-costs)). The GPU time comes
 from the GPU Engine performance counters' running time and is checked
 against their utilization, so the two figures should agree. About two
 minutes.
+
+### The surface survey
+
+Another development tool. It opens the shell's surfaces one at a time and
+records the windows each one shows and the blur kernels DWM draws for it
+(see [SURFACES.md](SURFACES.md)). It changes nothing on screen. Save your
+work, then from an elevated PowerShell:
+
+```powershell
+build\Release\lumen_dwm_survey.exe --symbols <folder>
+```
+
+The surfaces, in order: Start, quick settings, the notification center,
+Search, Widgets, the volume pop-up, window previews (Win+T), a jump list
+(Win+Alt+1), Alt+Tab, Task View, the Win+X menu, and a classic context menu
+of the tool's own. Each is opened with its keys, left open for 2.5 seconds
+and closed with Esc. To show the volume pop-up, the tool turns the volume up
+one step and back down. For each surface, the tool prints:
+
+- each new window, with its class, its process, and whether that process
+  loads XAML or WebView2;
+- each blur kernel drawn, by rows and first tap row, in the form `--taps`
+  takes.
+
+It ends with a table of kernels by surface, then restarts DWM. Run it with
+Lumen Glass running and again without it, to tell its kernels from Windows'
+own. About a minute per run.
 
 ## Testing the tests
 
