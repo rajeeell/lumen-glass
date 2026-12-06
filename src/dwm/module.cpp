@@ -19,6 +19,7 @@
 #include <d3dcompiler.h>
 #include <d3d11shader.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <span>
@@ -336,14 +337,16 @@ bool WriteLens(const lumen::dwm::LensKernel& kernel, float* rows, unsigned size)
             }
             return true;
         }
+        const float dispersion = std::clamp(g_lens.dispersion, 0.0f, 0.99f);
         if (IsX7(kernel.rows) && size >= kX7Rows * 16) {
-            const float values[6] = {kLensMarker, g_lens.band, g_lens.bend, g_lens.radius, g_lens.inset, g_lens.debug};
-            for (int i = 0; i < 6; ++i) rows[i * 4 + 3] = values[i];
+            const float values[7] = {kLensMarker, g_lens.band, g_lens.bend, g_lens.radius,
+                                     g_lens.inset, g_lens.debug, dispersion};
+            for (int i = 0; i < 7; ++i) rows[i * 4 + 3] = values[i];
             return true;
         }
         if (IsMax(kernel.rows) && size >= kMaxRows * 16) {
             const float last[4] = {kLensMarker, g_lens.band, g_lens.bend, g_lens.radius};
-            const float before[4] = {g_lens.inset, g_lens.debug, 0.0f, 0.0f};
+            const float before[4] = {g_lens.inset, g_lens.debug, dispersion, 0.0f};
             std::memcpy(&rows[127 * 4], last, sizeof(last));
             std::memcpy(&rows[126 * 4], before, sizeof(before));
             return true;

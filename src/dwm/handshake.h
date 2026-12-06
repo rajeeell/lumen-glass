@@ -15,7 +15,7 @@
 namespace lumen::dwm {
 
 inline constexpr uint32_t kHandshakeMagic = 0x57444C4C; // "LLDW"
-inline constexpr uint32_t kHandshakeVersion = 4;
+inline constexpr uint32_t kHandshakeVersion = 5;
 inline constexpr char kStartExport[] = "LumenDwmStart";
 inline constexpr char kProbeExport[] = "LumenDwmProbe";
 inline constexpr char kWatchExport[] = "LumenDwmWatch";
@@ -88,6 +88,7 @@ struct Lens {
     float radius = 0;
     float inset = 0;
     float debug = 0; // 1: our kernels show the mapping instead (see lens_kernel.hlsl)
+    float dispersion = 0; // how far apart red and blue bend, as a share of the bend, 0 to 0.99
     // CCustomKernelEffect::s_rgspCache, relative to dwmcore.dll's base: DWM's
     // linked blur shaders, one cache per tap count up to eight and one for the
     // rest. If DWM linked a lens kernel's shapes before the module was in, the

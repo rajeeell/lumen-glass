@@ -329,21 +329,30 @@ then from an elevated PowerShell:
 
 ```powershell
 build\Release\lumen_dwm_lens.exe --symbols <folder> --taps 7,0.6622,0.1189 --taps 9,0.6643,0.0871
-build\Release\lumen_dwm_lens.exe --symbols <folder> --taps 7,0.6622,0.1189 --taps 9,0.6643,0.0871 --band 30 --bend 24
+build\Release\lumen_dwm_lens.exe --symbols <folder> --taps 7,0.6622,0.1189 --taps 9,0.6643,0.0871 --band 30 --bend 24 --dispersion 0.5
 build\Release\lumen_dwm_lens.exe --symbols <folder> --taps 7,0.6622,0.1189 --taps 9,0.6643,0.0871 --debug 1
 ```
 
 `--taps` names one of our glass's blur kernels by its rows and first tap
 row, as `lumen_dwm_probe --watch` prints it; give it up to twice. Seven rows
-is the taskbar's glass, nine Start's and the flyouts'. `--band`, `--bend`, `--radius` and
-`--inset` shape the lens, in texels (a texel is two pixels: DWM blurs at
-half resolution). `--debug 1` draws the mapping instead: red and green run
-across the glass, blue repeats every 32 texels. The tool shows a striped
-pattern behind the shell, screenshots the taskbar, Start and quick settings,
-restarts DWM with the lens on, and screenshots them again (`lens-*.bmp`,
-next to the tool). It passes when DWM draws each of our kernels with the
-lens in its constants. It also logs every call DWM makes to the HLSL linker, with
-the linker's error text, and restarts DWM at the end. About a minute.
+is the taskbar's glass, nine Start's and the flyouts'. `--band`, `--bend`,
+`--radius` and `--inset` shape the lens, in texels (a texel is two pixels:
+DWM blurs at half resolution), and `--dispersion` (0 to 0.99, 0.3 if not
+given) how far apart red and blue bend. `--debug 1` draws the mapping
+instead: red and green run across the glass, blue repeats every 32 texels.
+The tool shows a striped pattern behind the shell, screenshots the taskbar,
+Start and quick settings, restarts DWM with the lens on, and screenshots them
+again (`lens-*.bmp`, next to the tool). It passes when DWM draws each of our
+kernels with the lens in its constants. It also logs every call DWM makes to
+the HLSL linker, with the linker's error text, and restarts DWM at the end.
+
+Without `--debug`, it also measures the lens's cost: for ten seconds before
+the restart and ten with the lens on, the pattern moves behind the taskbar
+and an open Start, and the tool reports DWM's time on the GPU's 3D engines
+and its CPU time (see [DWM.md](DWM.md#what-it-costs)). The GPU time comes
+from the GPU Engine performance counters' running time and is checked
+against their utilization, so the two figures should agree. About two
+minutes.
 
 ## Testing the tests
 

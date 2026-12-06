@@ -174,8 +174,8 @@ two). Repeated crashes are worse. So:
    [What the probe found](#what-the-probe-found),
    [How DWM builds the blur](#how-dwm-builds-the-blur) and
    [The lens, as built](#the-lens-as-built). The lens is drawn on the
-   taskbar, Start and the flyouts. Next: the look (specular rim and
-   dispersion), then the controller loads the lens.
+   taskbar, Start and the flyouts, with dispersion, and its cost is
+   measured. Next: the controller loads the lens.
 3. **Refraction.** The pass: lens, dispersion and specular, with a
    `Refraction` setting for strength. The controller starts the host: the
    UAC prompt and the scheduled task. Pixel tests on the taskbar, Start and
@@ -325,8 +325,8 @@ So the renderer's job for one glass brush is, when its graph is built:
 2. Point their body at a library of ours with the same signatures
    ([`src/dwm/shaders/lens_kernel.hlsl`](../src/dwm/shaders/lens_kernel.hlsl)).
    The tap rows' unused fourth components carry the lens: a marker, then
-   the band, bend, corner radius and inset. It bends the sampling position,
-   then blurs as DWM does; unmarked, it is DWM's blur.
+   the band, bend, corner radius, inset and dispersion. It bends the
+   sampling position, then blurs as DWM does; unmarked, it is DWM's blur.
 
 Both are built: see [The lens, as built](#the-lens-as-built).
 
@@ -381,6 +381,44 @@ What it took, on 10.0.26100.9278:
 The result: DWM draws the taskbar's glass with `LumenKernelX7MM`, and Start,
 its side panel and quick settings with `LumenKernelMaxMM` (nine rows). The
 lens bends the backdrop along their edges and rounded corners.
+
+### The look
+
+- **The lens is drawn in the second pass.** `CBlurRenderingGraphBuilder::Build`
+  builds the horizontal pass first and the vertical pass from its result, so
+  the vertical pass is the last to touch the backdrop. The lens bends there,
+  and anything drawn there is not smeared by the other pass.
+- **Dispersion.** Inside the band, red is read from a little less far out
+  than the lens bends and blue from a little further (`--dispersion`, a
+  share of the bend), so edges pick up a faint fringe. It costs two more
+  blurs, only for pixels in the band.
+- **Round corners for the bend.** The bend follows a rounded rectangle whose
+  corners are at least as round as the band is wide. Around the glass's own
+  tight corners the bend's direction turned at once along the corner's
+  diagonal and left a visible crease.
+- **No rim in the kernel.** A highlight along the edge, brightened toward
+  white in the blur, came out at about 1.5% brightness on Start: DWM lays the
+  acrylic's tint over the blur, and that hides most of anything the blur
+  adds. Refraction and dispersion only move colours, which the tint keeps. A
+  highlight belongs in the layer above the tint, where the Explorer module
+  already draws edge lighting.
+
+### What it costs
+
+The lens trial measures DWM while a pattern moves behind the taskbar and an
+open Start, so that DWM blurs anew every frame: its running time on the GPU's
+3D engines (DWM draws on the High Priority 3D engine) and its CPU time, for
+ten seconds without the lens and ten with it. On 10.0.26100.9278 with AMD
+graphics:
+
+| Lens | DWM on the GPU, without | with | CPU, without | with |
+| --- | --- | --- | --- | --- |
+| band 24, bend 16, dispersion 0.3 | 25.6% | 27.5% | 41.4% | 41.5% |
+| band 30, bend 24, dispersion 0.5 | 25.9% | 26.7% | 40.0% | 39.3% |
+
+So about one or two points of GPU time with the backdrop changing every
+frame, and nothing measurable on the CPU. When nothing behind the glass
+changes, DWM does not blur again, and the lens costs nothing.
 
 ## Open questions
 

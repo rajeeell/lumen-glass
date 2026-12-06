@@ -26,11 +26,15 @@
 //   g_tapInfos[3].w   corner radius, in texels
 //   g_tapInfos[4].w   inset, in texels, from the source's edge to the glass's
 //   g_tapInfos[5].w   1 to show the mapping instead (see below)
+//   g_tapInfos[6].w   dispersion
 //
 //   Max, any number of rows (as an integer in g_tapInfos[0].w); all 128 rows
 //   are uploaded and the rows past the count are unused:
 //   g_tapInfos[127]   kLensMarker, band, bend, corner radius
-//   g_tapInfos[126].x inset; .y  1 to show the mapping instead
+//   g_tapInfos[126].x inset; .y  1 to show the mapping instead; .z  dispersion
+//
+// The dispersion bends red this much less than the lens and blue this much
+// more (0 to 0.99), so the band shows a faint fringe.
 //
 // The glass is the source rectangle (MM, CC), or the whole texture (no
 // suffix), less the inset.
@@ -55,6 +59,7 @@ struct LensShape {
     float radius;
     float inset;
     bool mapping;
+    float dispersion;
 };
 
 LensShape ReadShape(int kernel) {
@@ -66,6 +71,7 @@ LensShape ReadShape(int kernel) {
         shape.radius = g_tapInfos[3].w;
         shape.inset = g_tapInfos[4].w;
         shape.mapping = g_tapInfos[5].w == 1.0;
+        shape.dispersion = g_tapInfos[6].w;
     } else {
         shape.marked = g_tapInfos[127].x == kLensMarker;
         shape.band = g_tapInfos[127].y;
@@ -73,7 +79,9 @@ LensShape ReadShape(int kernel) {
         shape.radius = g_tapInfos[127].w;
         shape.inset = g_tapInfos[126].x;
         shape.mapping = g_tapInfos[126].y == 1.0;
+        shape.dispersion = g_tapInfos[126].z;
     }
+    shape.dispersion = clamp(shape.dispersion, 0.0, 0.99);
     return shape;
 }
 
@@ -117,34 +125,66 @@ float RoundedRectDistance(float2 p, float2 halfSize, float radius) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
 
-// Where the lens moves a coordinate to: inside the band the backdrop is
-// pulled from further out, as through a thick convex rim, strongest at the
-// edge and gone at the band's inner end.
-float2 Lens(float2 uv0, float2 texel, float4 rect, LensShape shape) {
+// The lens at one point of the glass.
+struct LensPoint {
+    float2 shift;  // where the lens moves the coordinate, in texture coordinates
+    float2 normal; // the edge's outward direction nearest the point
+    float inside;  // how far in from the edge, in texels (negative outside)
+    float t;       // 1 at the edge to 0 at the band's inner end
+};
+
+// Inside the band the backdrop is pulled from further out, as through a
+// thick convex rim, strongest at the edge and gone at the band's inner end.
+// The bend follows a rounder shape than the glass, with corners at least as
+// round as the band is wide: around a tighter corner the direction would
+// turn at once along the corner's diagonal and leave a crease there. In the
+// glass's corner outside that rounder shape the bend is at its strongest.
+LensPoint LensAt(float2 uv0, float2 texel, float4 rect, LensShape shape) {
     const float band = max(shape.band, 1.0);
     const float2 size = max(rect.zw - rect.xy, texel) / texel; // the glass's size in texels
     const float2 halfSize = max(size * 0.5 - shape.inset, 1.0);
-    const float radius = min(shape.radius, min(halfSize.x, halfSize.y));
+    const float smallest = min(halfSize.x, halfSize.y);
+    const float radius = min(shape.radius, smallest);
+    const float round = min(max(radius, band), smallest);
     const float2 p = (uv0 - (rect.xy + rect.zw) * 0.5) / texel; // texels from the centre
 
-    const float inside = -RoundedRectDistance(p, halfSize, radius);
+    LensPoint at;
+    at.inside = -RoundedRectDistance(p, halfSize, radius);
     const float2 e = float2(0.5, 0.0);
     const float2 gradient = float2(
-        RoundedRectDistance(p + e.xy, halfSize, radius) - RoundedRectDistance(p - e.xy, halfSize, radius),
-        RoundedRectDistance(p + e.yx, halfSize, radius) - RoundedRectDistance(p - e.yx, halfSize, radius));
-    const float2 normal = gradient / max(length(gradient), 1e-4);
-    const float t = saturate(1.0 - inside / band) * (inside > 0.0 ? 1.0 : 0.0);
-    return uv0 + normal * (shape.bend * t * t) * texel;
+        RoundedRectDistance(p + e.xy, halfSize, round) - RoundedRectDistance(p - e.xy, halfSize, round),
+        RoundedRectDistance(p + e.yx, halfSize, round) - RoundedRectDistance(p - e.yx, halfSize, round));
+    at.normal = gradient / max(length(gradient), 1e-4);
+    const float rounded = max(-RoundedRectDistance(p, halfSize, round), 0.0);
+    at.t = saturate(1.0 - rounded / band) * (at.inside > 0.0 ? 1.0 : 0.0);
+    at.shift = at.normal * (shape.bend * at.t * at.t) * texel;
+    return at;
 }
 
-// One blur, always: only the coordinate depends on the lens.
+// The glass under the lens: the blur at the bent coordinate, with red and
+// blue bent a little apart (the dispersion).
+float4 Glass(float2 uv0, float2 texel, float4 rect, int mode, int kernel, LensShape shape) {
+    const LensPoint at = LensAt(uv0, texel, rect, shape);
+    float4 color = Blur(uv0 + at.shift, texel, rect, mode, kernel);
+    [branch] if (shape.dispersion > 0.0 && at.t > 0.0) {
+        color.r = Blur(uv0 + at.shift * (1.0 - shape.dispersion), texel, rect, mode, kernel).r;
+        color.b = Blur(uv0 + at.shift * (1.0 + shape.dispersion), texel, rect, mode, kernel).b;
+    }
+    return color;
+}
+
+// Exactly DWM's blur unless marked. Marked, the vertical pass, which DWM
+// draws second from the horizontal pass's result, draws the lens.
 float4 Kernel(float2 uv0, float4 samplerDataExt, float4 rect, int mode, int kernel) {
     const float2 texel = samplerDataExt.zw;
     const LensShape shape = ReadShape(kernel);
     const bool vertical = g_tapInfos[0].x == 0.0;
-    // The lens bends once, in the vertical pass, so it is not applied twice.
-    const float2 uv = shape.marked && vertical && !shape.mapping ? Lens(uv0, texel, rect, shape) : uv0;
-    const float4 blurred = Blur(uv, texel, rect, mode, kernel);
+    float4 blurred;
+    [branch] if (shape.marked && vertical && !shape.mapping) {
+        blurred = Glass(uv0, texel, rect, mode, kernel, shape);
+    } else {
+        blurred = Blur(uv0, texel, rect, mode, kernel);
+    }
     // The mapping, in the horizontal pass: red and green run from 0 to 1
     // across the glass, blue repeats every 32 texels across it.
     const float2 rectSize = max(rect.zw - rect.xy, texel);
