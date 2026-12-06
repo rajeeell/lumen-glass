@@ -58,7 +58,8 @@ once. The number of draws says nothing about how big a surface is.
   strength, so it has the same kernel. The lens already knows this kernel
   (`--taps 9,0.6643,0.0871`), so it can bend the volume pop-up, Search, jump
   lists, the Win+X menu, Alt+Tab, Task View and window previews with no new
-  work in DWM. This has not yet been checked on screen.
+  work in DWM. The lens trial with `--all` confirms it on screen (see
+  [On screen](#on-screen)).
 - **The seven-row kernel is ours.** `7,0.6622,0.1189` appears only while
   Lumen Glass runs: it is the taskbar glass. It shows up in the Start, quick
   settings and notification center rows because DWM redraws the taskbar
@@ -74,6 +75,33 @@ once. The number of draws says nothing about how big a surface is.
   Task View and the Win+X menu belong to explorer.exe, which the Explorer
   module is already in. Giving them its tint and edge lighting is a matter
   of finding their backdrop elements, the way it found the taskbar's.
+
+## On screen
+
+`lumen_dwm_lens --all` was run with three kernels: the taskbar's, the shell
+acrylic's and Widgets'. It used band 24, bend 16 and dispersion 0.3, and
+DWM drew all three with the lens in their constants. In the screenshots the
+backdrop bends along the edges and rounded corners of:
+
+- the volume pop-up;
+- Search;
+- the Win+X menu;
+- jump lists;
+- Alt+Tab;
+- the notification center;
+- quick settings and Start, as before.
+
+Widgets' kernel carried the lens too. Its board's dark tint hides most of
+the bend.
+
+One problem to fix: on small surfaces the band is too wide. A jump list is
+about 35 texels tall, so a 24-texel band from each edge covers all of it,
+and the whole menu ripples instead of only its rim. The band should shrink
+with the surface, for example to a share of its shorter side.
+
+GPU time with the lens on all these surfaces was within the measurement's
+noise. It was 29.45% without the lens and 28.42% with it, under the
+moving pattern.
 
 ## Caution
 

@@ -174,7 +174,8 @@ two). Repeated crashes are worse. So:
    [What the probe found](#what-the-probe-found),
    [How DWM builds the blur](#how-dwm-builds-the-blur) and
    [The lens, as built](#the-lens-as-built). The lens is drawn on the
-   taskbar, Start and the flyouts, with dispersion, and its cost is
+   taskbar, Start, the flyouts and the rest of the shell's acrylic (see
+   [SURFACES.md](SURFACES.md#on-screen)), with dispersion, and its cost is
    measured. Next: the controller loads the lens.
 3. **Refraction.** The pass: lens, dispersion and specular, with a
    `Refraction` setting for strength. The controller starts the host: the

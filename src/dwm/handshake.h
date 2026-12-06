@@ -15,7 +15,7 @@
 namespace lumen::dwm {
 
 inline constexpr uint32_t kHandshakeMagic = 0x57444C4C; // "LLDW"
-inline constexpr uint32_t kHandshakeVersion = 5;
+inline constexpr uint32_t kHandshakeVersion = 6;
 inline constexpr char kStartExport[] = "LumenDwmStart";
 inline constexpr char kProbeExport[] = "LumenDwmProbe";
 inline constexpr char kWatchExport[] = "LumenDwmWatch";
@@ -66,17 +66,18 @@ struct Watch {
     uint32_t function = 0; // where the entry must point now, relative to dwmcore.dll's base
 };
 
-// One kind of our glass's blur kernels, known by its taps, which follow from
-// the glass's blur strength: this many rows, and this first row (its offset
-// along either axis, in texels, and its weight). Seven rows is DWM's
+// One kind of blur kernel the lens bends, known by its taps, which follow from
+// the blur's strength: this many rows, and this first row (its offset along
+// either axis, in texels, and its weight). Seven rows is DWM's
 // SymmetricKernelX7 (the taskbar's glass), nine to 126 its SymmetricKernelMax
-// (Start's); rows 0 is no kernel.
+// (Start's, and the shell acrylic most surfaces share: docs/SURFACES.md);
+// rows 0 is no kernel.
 struct LensKernel {
     uint32_t rows = 0;
     float offset = 0;
     float weight = 0;
 };
-inline constexpr int kLensKernels = 2;
+inline constexpr int kLensKernels = 4;
 inline constexpr uint32_t kLensMaxRows = 126; // rows 126 and 127 carry the lens in a Max kernel
 
 // The lens, for WatchKind::KernelLens. The shape is in texels of the texture

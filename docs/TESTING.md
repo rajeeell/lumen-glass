@@ -334,7 +334,8 @@ build\Release\lumen_dwm_lens.exe --symbols <folder> --taps 7,0.6622,0.1189 --tap
 ```
 
 `--taps` names one of our glass's blur kernels by its rows and first tap
-row, as `lumen_dwm_probe --watch` prints it; give it up to twice. Seven rows
+row, as `lumen_dwm_probe --watch` or `lumen_dwm_survey` prints it; give it
+up to four times. Seven rows
 is the taskbar's glass. Nine rows is Windows' shell acrylic, which Start,
 the flyouts and most other shell surfaces share (see
 [SURFACES.md](SURFACES.md)). `--band`, `--bend`,
@@ -344,7 +345,11 @@ given) how far apart red and blue bend. `--debug 1` draws the mapping
 instead: red and green run across the glass, blue repeats every 32 texels.
 The tool shows a striped pattern behind the shell, screenshots the taskbar,
 Start and quick settings, restarts DWM with the lens on, and screenshots them
-again (`lens-*.bmp`, next to the tool). It passes when DWM draws each of our
+again (`lens-*.bmp`, next to the tool). `--all` adds the surfaces the survey
+covers (see below): the notification center, Search, the volume pop-up, the
+Win+X menu, a jump list, window previews, Alt+Tab, Task View and Widgets.
+To bend Widgets too, also pass `--taps 9,0.6642,0.0899`, its own kernel.
+The first volume shot of a session can miss the pop-up. It passes when DWM draws each of our
 kernels with the lens in its constants. It also logs every call DWM makes to
 the HLSL linker, with the linker's error text, and restarts DWM at the end.
 

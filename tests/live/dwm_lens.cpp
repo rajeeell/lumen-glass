@@ -2,19 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The lens trial (docs/DWM.md): turns the lens kernel on inside DWM and takes
-// screenshots of the taskbar, Start and quick settings before and after. Run
-// it elevated, with Lumen Glass running and nothing unsaved open. It restarts
-// DWM twice: once so that DWM links its blur shaders again with the lens in
-// place, and once at the end to leave DWM as it was.
+// screenshots of the taskbar, Start and quick settings (with --all, of the
+// shell's other surfaces too) before and after. Run it elevated, with Lumen
+// Glass running and nothing unsaved open. It restarts DWM twice: once so that
+// DWM links its blur shaders again with the lens in place, and once at the
+// end to leave DWM as it was.
 //
 //   lumen_dwm_lens --symbols <folder with dwmcore.pdb> --taps <rows>,<offset>,<weight> [--taps ...]
 //                  [--band <texels>] [--bend <texels>] [--radius <texels>] [--inset <texels>]
-//                  [--dispersion <0..0.99>] [--debug 1|2]
+//                  [--dispersion <0..0.99>] [--debug 1|2] [--all]
 //
-// --taps names one of our glass's blur kernels by its first tap row, as
-// lumen_dwm_probe --watch prints it: up to two, such as the taskbar's (seven
-// rows) and Start's (nine). lumen-dwm.dll must be in the same
-// folder; the screenshots are written there.
+// --taps names a blur kernel for the lens by its first tap row, as
+// lumen_dwm_probe --watch or lumen_dwm_survey prints it: up to four, such as
+// the taskbar's (seven rows), the shell acrylic's (nine) and Widgets'.
+// lumen-dwm.dll must be in the same folder; the screenshots are written there.
 //
 // It also measures what DWM spends on the GPU and CPU while the pattern moves
 // behind the taskbar and an open Start, without the lens and with it.
@@ -24,6 +25,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cwchar>
 #include <memory>
@@ -94,7 +96,6 @@ bool Screenshot(const std::wstring& path) {
     return ok;
 }
 
-// The taskbar, then Start, then quick settings, each in a screenshot.
 // Makes the pattern the foreground window. Windows hides the taskbar while a
 // full-screen window is in front, and the window in front when the tool
 // starts may be one; the pattern is a pixel short of full-screen. The tool
@@ -109,20 +110,50 @@ void FrontPattern(HWND pattern) {
     Sleep(1500); // the taskbar comes back
 }
 
-void ShootSurfaces(const std::wstring& folder, const wchar_t* prefix, HWND pattern) {
+// The shell's surfaces, each opened with its keys and saved in a screenshot
+// of its own, <prefix>-<name>.bmp. --all adds those beyond the taskbar, Start
+// and quick settings (see docs/SURFACES.md).
+struct Shot {
+    const wchar_t* name;
+    std::initializer_list<WORD> keys; // none: the taskbar as it is
+    bool more;                        // shot only with --all
+};
+const Shot kShots[] = {
+    {L"taskbar", {}, false},
+    {L"start", {VK_LWIN}, false},
+    {L"quick", {VK_LWIN, 'A'}, false},
+    {L"notifications", {VK_LWIN, 'N'}, true},
+    {L"search", {VK_LWIN, 'S'}, true},
+    {L"volume", {VK_VOLUME_UP}, true}, // then down again
+    {L"winx", {VK_LWIN, 'X'}, true},
+    {L"jumplist", {VK_LWIN, VK_MENU, '1'}, true},
+    {L"previews", {VK_LWIN, 'T'}, true},
+    {L"alttab", {VK_TAB}, true}, // with Alt held
+    {L"taskview", {VK_LWIN, VK_TAB}, true},
+    {L"widgets", {VK_LWIN, 'W'}, true},
+};
+
+void ShootSurfaces(const std::wstring& folder, const wchar_t* prefix, HWND pattern, bool all) {
     const std::wstring base = folder + L"\\" + prefix;
-    FrontPattern(pattern);
-    Check(Screenshot(base + L"-taskbar.bmp"), std::wstring(prefix) + L": taskbar");
-    Key({VK_LWIN});
-    Sleep(2500);
-    Check(Screenshot(base + L"-start.bmp"), std::wstring(prefix) + L": Start");
-    Key({VK_ESCAPE});
-    Sleep(1500);
-    Key({VK_LWIN, 'A'});
-    Sleep(2500);
-    Check(Screenshot(base + L"-quick.bmp"), std::wstring(prefix) + L": quick settings");
-    Key({VK_ESCAPE});
-    Sleep(1500);
+    for (const Shot& shot : kShots) {
+        if (shot.more && !all) continue;
+        FrontPattern(pattern);
+        const bool open = shot.keys.size() != 0;
+        const bool altTab = std::wcscmp(shot.name, L"alttab") == 0;
+        if (altTab) Hold(VK_MENU, true);
+        if (open) {
+            Key(shot.keys);
+            Sleep(2500);
+        }
+        Check(Screenshot(base + L"-" + shot.name + L".bmp"), std::wstring(prefix) + L": " + shot.name);
+        if (std::wcscmp(shot.name, L"volume") == 0) {
+            Key({VK_VOLUME_DOWN});
+        } else if (open) {
+            Key({VK_ESCAPE});
+        }
+        if (altTab) Hold(VK_MENU, false);
+        if (open) Sleep(1500);
+    }
 }
 
 float NumberAfter(int& i, int argc, wchar_t** argv) { return i + 1 < argc ? std::wcstof(argv[++i], nullptr) : 0.0f; }
@@ -320,6 +351,7 @@ int wmain(int argc, wchar_t** argv) {
     lens.radius = 8.0f;
     lens.dispersion = 0.3f;
     int kernels = 0;
+    bool all = false;
     for (int i = 1; i < argc; ++i) {
         if (std::wcscmp(argv[i], L"--symbols") == 0 && i + 1 < argc) symbolFolder = argv[++i];
         if (std::wcscmp(argv[i], L"--taps") == 0 && i + 1 < argc && kernels < kLensKernels) {
@@ -332,10 +364,11 @@ int wmain(int argc, wchar_t** argv) {
         if (std::wcscmp(argv[i], L"--inset") == 0) lens.inset = NumberAfter(i, argc, argv);
         if (std::wcscmp(argv[i], L"--dispersion") == 0) lens.dispersion = NumberAfter(i, argc, argv);
         if (std::wcscmp(argv[i], L"--debug") == 0) lens.debug = NumberAfter(i, argc, argv);
+        if (std::wcscmp(argv[i], L"--all") == 0) all = true;
     }
     if (symbolFolder.empty() || kernels == 0) {
         std::wprintf(L"Usage: lumen_dwm_lens --symbols <folder> --taps <rows>,<offset>,<weight> [--taps ...]"
-                     L" [--band n] [--bend n] [--radius n] [--inset n] [--dispersion n] [--debug 1|2]\n");
+                     L" [--band n] [--bend n] [--radius n] [--inset n] [--dispersion n] [--debug 1|2] [--all]\n");
         return 2;
     }
     for (const LensKernel& kernel : lens.kernels) {
@@ -408,7 +441,7 @@ int wmain(int argc, wchar_t** argv) {
     Sleep(1500);
     const HWND pattern = FindWindowW(L"LumenGlass.LensPattern", nullptr);
     Check(pattern != nullptr, L"test pattern on screen");
-    ShootSurfaces(own, (prefix + L"-before").c_str(), pattern);
+    ShootSurfaces(own, (prefix + L"-before").c_str(), pattern, all);
     // What DWM spends without the lens, and further down with it, the same
     // way: the measurement is skipped for the development checks.
     const bool measure = lens.debug == 0.0f;
@@ -462,7 +495,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     long settled = 0;
     ReadRemote(dwm, remoteWatch, settled);
-    ShootSurfaces(own, prefix.c_str(), pattern);
+    ShootSurfaces(own, prefix.c_str(), pattern, all);
     long shot = 0;
     ReadRemote(dwm, remoteWatch, shot);
 
@@ -473,17 +506,23 @@ int wmain(int argc, wchar_t** argv) {
     std::wprintf(L"\nwatches active: %u\n", log->active);
     if (log->linkText[0]) std::wprintf(L"last linker error:\n%.2048hs\n", log->linkText);
     // Constants are as many rows as the kernel has, up to eight; a kernel of
-    // more uploads all 128.
+    // more uploads all 128. The first row tells kernels of as many rows apart.
     for (const LensKernel& kernel : lens.kernels) {
         if (!kernel.rows) continue;
         const uint32_t uploaded = kernel.rows <= 8 ? kernel.rows : 128;
         uint32_t marked = 0;
         for (uint32_t i = 0; i < std::min<uint32_t>(static_cast<uint32_t>(log->written), kWatchEntries); ++i) {
             const WatchEntry& e = log->entries[i];
-            if (e.kind == WatchKind::KernelConstants && (e.argument & kLensMarked) && e.count == uploaded) ++marked;
+            const float offset = e.values[0] + e.values[1];
+            if (e.kind == WatchKind::KernelConstants && (e.argument & kLensMarked) && e.count == uploaded &&
+                std::fabs(offset - kernel.offset) < 1e-3f && std::fabs(e.values[2] - kernel.weight) < 1e-3f) {
+                ++marked;
+            }
         }
-        Check(marked > 0, L"the lens went into the constants of our " + std::to_wstring(kernel.rows) +
-                              L"-row blur kernels " + std::to_wstring(marked) + L" times");
+        wchar_t name[64];
+        std::swprintf(name, std::size(name), L"%u,%.4f,%.4f", kernel.rows, kernel.offset, kernel.weight);
+        Check(marked > 0, L"the lens went into the constants of blur kernel " + std::wstring(name) + L" " +
+                              std::to_wstring(marked) + L" times");
     }
     if (swapsKernel) Check((log->retired & kCacheRetired) != 0, L"retired " + std::to_wstring(log->retired & ~kCacheRetired) +
                                                    L" shaders DWM linked before the lens was in");

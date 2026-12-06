@@ -16,6 +16,9 @@ Until 1.0.0, minor versions may contain breaking changes.
   volume pop-up, Search, jump lists, the Win+X menu, Alt+Tab, Task View and
   window previews. Widgets uses a kernel of its own, and classic context
   menus have no blur at all. See [docs/SURFACES.md](docs/SURFACES.md).
+  The lens trial now takes up to four kernels and, with `--all`,
+  screenshots every one of these surfaces. The lens was seen bending them
+  all.
 - **Refraction groundwork:** the design of the DWM renderer that will bend
   the backdrop at the glass's edges ([docs/DWM.md](docs/DWM.md)), and its
   lens recipe as tested code (`src/core/refraction.*`) with a preview tool,
