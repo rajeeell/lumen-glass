@@ -187,7 +187,7 @@ if(LUMEN_BUILD_TESTS)
 
   # The lens trial: turns the lens on in DWM and takes screenshots (docs/DWM.md).
   add_executable(lumen_dwm_lens tests/live/dwm_lens.cpp src/dwm/injector.cpp src/dwm/symbols.cpp)
-  target_link_libraries(lumen_dwm_lens PRIVATE lumen_core shell32 ole32 dbghelp winhttp)
+  target_link_libraries(lumen_dwm_lens PRIVATE lumen_core shell32 ole32 dbghelp winhttp pdh)
   add_dependencies(lumen_dwm_lens lumen-dwm)
 
   # Draws the refraction recipe over a picture, to judge and tune the lens

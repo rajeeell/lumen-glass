@@ -8,21 +8,28 @@
 // place, and once at the end to leave DWM as it was.
 //
 //   lumen_dwm_lens --symbols <folder with dwmcore.pdb> --taps <rows>,<offset>,<weight> [--taps ...]
-//                  [--band <texels>] [--bend <texels>] [--radius <texels>] [--inset <texels>] [--debug 1|2]
+//                  [--band <texels>] [--bend <texels>] [--radius <texels>] [--inset <texels>]
+//                  [--dispersion <0..0.99>] [--debug 1|2]
 //
 // --taps names one of our glass's blur kernels by its first tap row, as
 // lumen_dwm_probe --watch prints it: up to two, such as the taskbar's (seven
 // rows) and Start's (nine). lumen-dwm.dll must be in the same
 // folder; the screenshots are written there.
+//
+// It also measures what DWM spends on the GPU and CPU while the pattern moves
+// behind the taskbar and an open Start, without the lens and with it.
 
 #include <windows.h>
+#include <pdh.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cwchar>
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "dwm/injector.h"
@@ -120,6 +127,11 @@ void ShootSurfaces(const std::wstring& folder, const wchar_t* prefix, HWND patte
 
 float NumberAfter(int& i, int argc, wchar_t** argv) { return i + 1 < argc ? std::wcstof(argv[++i], nullptr) : 0.0f; }
 
+// While set, the pattern moves (see MeasureCost): its stripes left and its
+// lines down, a few pixels every timer tick.
+std::atomic<bool> g_animate{false};
+std::atomic<int> g_scroll{0};
+
 // A full-screen pattern of coloured stripes and a grid behind the shell, so
 // that bending shows as kinks in straight lines.
 LRESULT CALLBACK PatternProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -131,17 +143,26 @@ LRESULT CALLBACK PatternProc(HWND window, UINT message, WPARAM wParam, LPARAM lP
         FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
         const COLORREF colours[] = {RGB(230, 40, 40), RGB(250, 180, 0), RGB(40, 170, 60),
                                     RGB(20, 120, 230), RGB(140, 50, 200), RGB(20, 20, 20)};
-        for (int x = 0, i = 0; x < client.right; x += 48, ++i) {
+        const int scroll = g_scroll.load();
+        const int period = 48 * static_cast<int>(std::size(colours));
+        for (int x = -(scroll % period), i = 0; x < client.right; x += 48, ++i) {
             HBRUSH brush = CreateSolidBrush(colours[i % std::size(colours)]);
             RECT stripe{x, 0, x + 24, client.bottom};
             FillRect(dc, &stripe, brush);
             DeleteObject(brush);
         }
-        for (int y = 0; y < client.bottom; y += 32) {
+        for (int y = scroll % 32; y < client.bottom; y += 32) {
             RECT line{0, y, client.right, y + 3};
             FillRect(dc, &line, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
         }
         EndPaint(window, &paint);
+        return 0;
+    }
+    if (message == WM_TIMER) {
+        if (g_animate) {
+            g_scroll += 3;
+            InvalidateRect(window, nullptr, FALSE);
+        }
         return 0;
     }
     if (message == WM_DESTROY) {
@@ -177,9 +198,112 @@ DWORD WINAPI PatternThread(void*) {
     if (!window) return 1;
     ShowWindow(window, SW_SHOWNOACTIVATE);
     RaisePattern(window);
+    SetTimer(window, 1, 15, nullptr); // moves the pattern only while g_animate is set
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) DispatchMessageW(&message);
     return 0;
+}
+
+// What DWM spent while the pattern moved behind the taskbar and an open
+// Start, so that DWM blurred anew every frame: its time on the GPU's 3D
+// engines, from their running time and, as a check on that, the average of
+// their utilization; and its CPU time. Each is a percentage of the time
+// measured (of one engine, of one core). Negative if it could not be read.
+struct Cost {
+    double gpu = -1;
+    double utilization = -1;
+    double cpu = -1;
+};
+
+// Sums a GPU Engine counter over the 3D engines of one process: instances
+// pid_<pid>_..._engtype_3D, and High Priority 3D, which DWM draws on.
+template <typename Item, typename Read>
+bool SumEngines(PDH_HCOUNTER counter, DWORD pid, Read read, double& sum) {
+    const std::wstring prefix = L"pid_" + std::to_wstring(pid) + L"_";
+    DWORD size = 0;
+    DWORD count = 0;
+    read(counter, &size, &count, static_cast<Item*>(nullptr));
+    if (size == 0) return false;
+    std::vector<BYTE> buffer(size);
+    auto* items = reinterpret_cast<Item*>(buffer.data());
+    if (read(counter, &size, &count, items) != ERROR_SUCCESS) return false;
+    sum = 0;
+    for (DWORD i = 0; i < count; ++i) {
+        const std::wstring name = items[i].szName;
+        if (name.rfind(prefix, 0) != 0 || name.find(L"3D", name.find(L"engtype_")) == std::wstring::npos) continue;
+        if constexpr (std::is_same_v<Item, PDH_RAW_COUNTER_ITEM_W>) {
+            sum += static_cast<double>(items[i].RawValue.FirstValue);
+        } else {
+            sum += items[i].FmtValue.doubleValue;
+        }
+    }
+    return true;
+}
+
+Cost MeasureCost(DWORD dwm, HWND pattern, int seconds) {
+    Cost cost;
+    PDH_HQUERY query = nullptr;
+    if (PdhOpenQueryW(nullptr, 0, &query) != ERROR_SUCCESS) return cost;
+    PDH_HCOUNTER running = nullptr;
+    PDH_HCOUNTER utilization = nullptr;
+    const bool counters = PdhAddEnglishCounterW(query, L"\\GPU Engine(*)\\Running Time", 0, &running) == ERROR_SUCCESS &&
+                          PdhAddEnglishCounterW(query, L"\\GPU Engine(*)\\Utilization Percentage", 0, &utilization) ==
+                              ERROR_SUCCESS;
+    UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, dwm));
+    const auto cpuTime = [&]() -> double {
+        FILETIME created{}, exited{}, kernel{}, user{};
+        if (!process || !GetProcessTimes(process.Get(), &created, &exited, &kernel, &user)) return -1;
+        const auto ticks = [](FILETIME t) { return (static_cast<ULONGLONG>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+        return static_cast<double>(ticks(kernel) + ticks(user));
+    };
+    const auto readRaw = [](PDH_HCOUNTER c, DWORD* size, DWORD* count, PDH_RAW_COUNTER_ITEM_W* items) {
+        return PdhGetRawCounterArrayW(c, size, count, items);
+    };
+    const auto readFormatted = [](PDH_HCOUNTER c, DWORD* size, DWORD* count, PDH_FMT_COUNTERVALUE_ITEM_W* items) {
+        return PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, size, count, items);
+    };
+
+    FrontPattern(pattern);
+    Key({VK_LWIN});
+    Sleep(2500);
+    g_animate = true;
+    Sleep(1000);
+    double runningBefore = 0;
+    double runningAfter = 0;
+    double utilizationSum = 0;
+    int utilizationSamples = 0;
+    PdhCollectQueryData(query);
+    const bool first = counters && SumEngines<PDH_RAW_COUNTER_ITEM_W>(running, dwm, readRaw, runningBefore);
+    const double cpuBefore = cpuTime();
+    const ULONGLONG start = GetTickCount64();
+    for (int i = 0; i < seconds; ++i) {
+        Sleep(1000);
+        PdhCollectQueryData(query);
+        double sample = 0;
+        if (counters && SumEngines<PDH_FMT_COUNTERVALUE_ITEM_W>(utilization, dwm, readFormatted, sample)) {
+            utilizationSum += sample;
+            ++utilizationSamples;
+        }
+    }
+    const bool last = counters && SumEngines<PDH_RAW_COUNTER_ITEM_W>(running, dwm, readRaw, runningAfter);
+    const double cpuAfter = cpuTime();
+    const double elapsed = static_cast<double>(GetTickCount64() - start) * 10000.0; // in 100 ns
+    g_animate = false;
+    Key({VK_ESCAPE});
+    Sleep(1500);
+    PdhCloseQuery(query);
+    // Running Time counts in 100 ns, as FILETIME does.
+    if (first && last && elapsed > 0) cost.gpu = 100.0 * (runningAfter - runningBefore) / elapsed;
+    if (utilizationSamples > 0) cost.utilization = utilizationSum / utilizationSamples;
+    if (cpuBefore >= 0 && cpuAfter >= 0 && elapsed > 0) cost.cpu = 100.0 * (cpuAfter - cpuBefore) / elapsed;
+    return cost;
+}
+
+std::wstring Describe(const Cost& cost) {
+    wchar_t text[160];
+    std::swprintf(text, std::size(text), L"GPU %.2f%% (utilization %.2f%%), CPU %.2f%%", cost.gpu, cost.utilization,
+                  cost.cpu);
+    return text;
 }
 
 } // namespace
@@ -194,6 +318,7 @@ int wmain(int argc, wchar_t** argv) {
     lens.band = 16.0f;
     lens.bend = 10.0f;
     lens.radius = 8.0f;
+    lens.dispersion = 0.3f;
     int kernels = 0;
     for (int i = 1; i < argc; ++i) {
         if (std::wcscmp(argv[i], L"--symbols") == 0 && i + 1 < argc) symbolFolder = argv[++i];
@@ -205,19 +330,20 @@ int wmain(int argc, wchar_t** argv) {
         if (std::wcscmp(argv[i], L"--bend") == 0) lens.bend = NumberAfter(i, argc, argv);
         if (std::wcscmp(argv[i], L"--radius") == 0) lens.radius = NumberAfter(i, argc, argv);
         if (std::wcscmp(argv[i], L"--inset") == 0) lens.inset = NumberAfter(i, argc, argv);
+        if (std::wcscmp(argv[i], L"--dispersion") == 0) lens.dispersion = NumberAfter(i, argc, argv);
         if (std::wcscmp(argv[i], L"--debug") == 0) lens.debug = NumberAfter(i, argc, argv);
     }
     if (symbolFolder.empty() || kernels == 0) {
         std::wprintf(L"Usage: lumen_dwm_lens --symbols <folder> --taps <rows>,<offset>,<weight> [--taps ...]"
-                     L" [--band n] [--bend n] [--radius n] [--inset n] [--debug 1|2]\n");
+                     L" [--band n] [--bend n] [--radius n] [--inset n] [--dispersion n] [--debug 1|2]\n");
         return 2;
     }
     for (const LensKernel& kernel : lens.kernels) {
         if (!kernel.rows) continue;
         std::wprintf(L"lens kernel: %u rows, first row %.4f / %.4f\n", kernel.rows, kernel.offset, kernel.weight);
     }
-    std::wprintf(L"lens: band %.1f, bend %.1f, radius %.1f, inset %.1f texels%ls\n", lens.band, lens.bend,
-                 lens.radius, lens.inset,
+    std::wprintf(L"lens: band %.1f, bend %.1f, radius %.1f, inset %.1f texels, dispersion %.2f%ls\n",
+                 lens.band, lens.bend, lens.radius, lens.inset, lens.dispersion,
                  lens.debug == 1 ? L"; showing the mapping" : lens.debug == 2 ? L"; taps spread four times" : L"");
     // Screenshots: <shot>-before-*.bmp, then <shot>-*.bmp with the lens on.
     const std::wstring prefix = lens.debug == 1 ? L"debug" : lens.debug == 2 ? L"spread" : L"lens";
@@ -283,6 +409,14 @@ int wmain(int argc, wchar_t** argv) {
     const HWND pattern = FindWindowW(L"LumenGlass.LensPattern", nullptr);
     Check(pattern != nullptr, L"test pattern on screen");
     ShootSurfaces(own, (prefix + L"-before").c_str(), pattern);
+    // What DWM spends without the lens, and further down with it, the same
+    // way: the measurement is skipped for the development checks.
+    const bool measure = lens.debug == 0.0f;
+    Cost before;
+    if (measure) {
+        before = MeasureCost(FindDwm(), pattern, 10);
+        Check(before.gpu >= 0 && before.cpu >= 0, L"cost without the lens: " + Describe(before));
+    }
 
     // Restart DWM and put the lens in before DWM links its blur shaders again.
     const DWORD old = FindDwm();
@@ -353,6 +487,13 @@ int wmain(int argc, wchar_t** argv) {
     }
     if (swapsKernel) Check((log->retired & kCacheRetired) != 0, L"retired " + std::to_wstring(log->retired & ~kCacheRetired) +
                                                    L" shaders DWM linked before the lens was in");
+    // After the log is read: ten seconds of frames would fill its ring.
+    if (measure) {
+        const Cost with = MeasureCost(dwm, pattern, 10);
+        Check(with.gpu >= 0 && with.cpu >= 0, L"cost with the lens: " + Describe(with));
+        std::wprintf(L"the lens's cost: GPU %+.2f points, CPU %+.2f points\n", with.gpu - before.gpu,
+                     with.cpu - before.cpu);
+    }
 
     handshake.mode = Mode::Unprobe;
     Check(LoadAndStart(dwm, module, handshake).Ok(), L"lens hook off");
