@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 cmake_minimum_required(VERSION 3.25)
-project(LumenGlass VERSION 0.1.0 LANGUAGES CXX RC)
+project(LumenGlass VERSION 0.1.0 LANGUAGES CXX RC ASM_MASM)
 
 if(NOT WIN32 OR NOT MSVC)
   message(FATAL_ERROR "Lumen Glass builds on Windows with MSVC (Visual Studio or its Build Tools).")
@@ -97,6 +97,7 @@ add_dependencies(lumen-glass lumen-explorer)
 # elevated host that loads it. Not part of the app or its package yet.
 add_library(lumen-dwm SHARED
   src/dwm/module.cpp
+  src/dwm/probe_stubs.asm
   src/dwm/lumen-dwm.def)
 target_link_libraries(lumen-dwm PRIVATE lumen_core_plain)
 add_executable(lumen-dwm-host WIN32
@@ -162,12 +163,17 @@ if(LUMEN_BUILD_TESTS)
   target_link_libraries(lumen_dwm_live PRIVATE lumen_core shell32 ole32)
   add_dependencies(lumen_dwm_live lumen-dwm-host)
 
+  # The probe: a development tool that counts calls inside DWM (docs/DWM.md).
+  add_executable(lumen_dwm_probe tests/live/dwm_probe.cpp src/dwm/injector.cpp src/dwm/symbols.cpp)
+  target_link_libraries(lumen_dwm_probe PRIVATE lumen_core shell32 ole32 dbghelp winhttp)
+  add_dependencies(lumen_dwm_probe lumen-dwm)
+
   # Draws the refraction recipe over a picture, to judge and tune the lens
   # (see docs/DWM.md). A development tool, not shipped.
   add_executable(lumen_refraction_preview tools/refraction_preview.cpp)
   target_link_libraries(lumen_refraction_preview PRIVATE lumen_core windowscodecs ole32)
 
-  list(APPEND lumen_executables lumen_unit_tests lumen_soak lumen_explorer_live lumen_dwm_live lumen_refraction_preview)
+  list(APPEND lumen_executables lumen_unit_tests lumen_soak lumen_explorer_live lumen_dwm_live lumen_dwm_probe lumen_refraction_preview)
 endif()
 
 if(LUMEN_ASAN)

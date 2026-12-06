@@ -1,3 +1,4 @@
 LIBRARY lumen-dwm
 EXPORTS
     LumenDwmStart
+    LumenDwmProbe = g_lumenProbe DATA

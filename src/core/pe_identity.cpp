@@ -189,4 +189,20 @@ std::wstring SymbolKey(const PdbIdentity& identity) {
     return key;
 }
 
+std::wstring SymbolPath(const PdbIdentity& identity, wchar_t separator) {
+    const std::string& name = identity.pdbName;
+    if (name.size() < 5 || name.size() > 64) return {};
+    for (const char c : name) {
+        const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                           c == '_' || c == '-' || c == '.';
+        if (!plain) return {};
+    }
+    if (name.front() == '.' || name.find("..") != std::string::npos) return {};
+    std::string extension = name.substr(name.size() - 4);
+    for (char& c : extension) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    if (extension != ".pdb") return {};
+    const std::wstring wide(name.begin(), name.end());
+    return wide + separator + SymbolKey(identity) + separator + wide;
+}
+
 } // namespace lumen

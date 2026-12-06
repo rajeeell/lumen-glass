@@ -15,6 +15,12 @@ Until 1.0.0, minor versions may contain breaking changes.
   lens recipe as tested code (`src/core/refraction.*`) with a preview tool,
   `lumen_refraction_preview`, that draws it over a picture. Nothing in the
   app uses it yet.
+- **DWM probe (stage 2 of refraction, first part):** DWM's symbols are
+  downloaded from Microsoft's symbol server and read outside DWM. A probe
+  counts calls through DWM's function tables without changing what they do.
+  It showed that DWM builds each glass brush into one shader from pieces
+  handed over through one interface, which is where refraction can go. See
+  [docs/DWM.md](docs/DWM.md#what-the-probe-found).
 - **DWM host (stage 1 of refraction):** `lumen-dwm-host.exe` loads
   `lumen-dwm.dll` into `dwm.exe` from a folder only administrators can
   change, checks that DWM's DLLs are the builds it prepared for, and loads it

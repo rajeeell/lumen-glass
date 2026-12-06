@@ -41,4 +41,11 @@ std::optional<PdbIdentity> ReadPdbIdentity(std::span<const uint8_t> bytes, PeLay
 // such as "2B752D6738FC97029057134E7D10489C1".
 std::wstring SymbolKey(const PdbIdentity& identity);
 
+// Where the symbol server keeps the PDB, relative to its root, such as
+// "udwm.pdb/2B752D6738FC97029057134E7D10489C1/udwm.pdb". Also the layout of a
+// local cache (with backslashes when `separator` is one). Empty if the PDB's
+// name is not a plain file name ending in ".pdb", so that a name read from a
+// file can never point anywhere else.
+std::wstring SymbolPath(const PdbIdentity& identity, wchar_t separator);
+
 } // namespace lumen

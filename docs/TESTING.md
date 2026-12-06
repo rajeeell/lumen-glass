@@ -299,6 +299,28 @@ Loading the module added 0.1 MB to DWM's private memory and no handles.
 Over a 180-second soak DWM went from 424.9 to 424.8 MB and 5,348 to 5,348
 handles, against its own 10 MB of noise over 30 seconds without the module.
 
+### The probe
+
+A development tool, not a test: it shows which of `dwmcore.dll`'s virtual
+functions run while DWM draws (see [DWM.md](DWM.md#what-the-probe-found)).
+Start Lumen Glass, then from an elevated PowerShell:
+
+```powershell
+build\Release\lumen_dwm_probe.exe --symbols <folder with dwmcore.pdb>
+build\Release\lumen_dwm_probe.exe --download
+build\Release\lumen_dwm_probe.exe --symbols <folder> --resolve-only
+```
+
+`--download` fetches the PDB from Microsoft's symbol server into
+`%ProgramData%\LumenGlass\symbols`. `--resolve-only` only finds the tables,
+and needs no elevation. A full run takes about a minute. It opens and closes
+Start, quick settings and the notification center with Lumen Glass's glass
+on, closes Lumen Glass, and does the same again without it. Then it checks
+that every table entry in DWM is the original again and prints the calls per
+phase. It ends by restarting DWM (the screen goes black for a moment), so
+save your work first. Function names in its table can be those of another
+function with identical code, which the linker merged.
+
 ## Testing the tests
 
 A test that never fails proves nothing, so the harness itself was checked by

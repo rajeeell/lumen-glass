@@ -93,6 +93,20 @@ TEST(SymbolKeyWritesTheAgeWithoutLeadingZeros) {
     CHECK(SymbolKey(identity) == L"000000000000000000000000000000000");
 }
 
+TEST(SymbolPathsAreSafe) {
+    auto identity = ReadPdbIdentity(MakePe(PeLayout::File), PeLayout::File);
+    CHECK(identity.has_value());
+    if (!identity) return;
+    CHECK(SymbolPath(*identity, L'/') == L"udwm.pdb/2B752D6738FC97029057134E7D10489C1/udwm.pdb");
+    CHECK(SymbolPath(*identity, L'\\') == L"udwm.pdb\\2B752D6738FC97029057134E7D10489C1\\udwm.pdb");
+    identity->pdbName = "uDWM.PDB";
+    CHECK(!SymbolPath(*identity, L'/').empty());
+    for (const char* bad : {"..", "../x.pdb", "a b.pdb", "x.pdb.exe", ".pdb", "x:y.pdb", "..x.pdb", "a%2f.pdb"}) {
+        identity->pdbName = bad;
+        CHECK(SymbolPath(*identity, L'/').empty());
+    }
+}
+
 TEST(TheWrongLayoutFindsNothing) {
     // A file read as if loaded points at bytes that are not there.
     CHECK(!ReadPdbIdentity(MakePe(PeLayout::File), PeLayout::Image).has_value());

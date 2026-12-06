@@ -385,6 +385,10 @@ std::wstring Describe(const LoadOutcome& outcome) {
         return how + L"stays off: DWM's DLLs are not the builds prepared for (Windows updated? restart)";
     case StartResult::MissingModule:
         return how + L"stays off: a DLL it needs is not loaded in DWM";
+    case StartResult::Unsupported:
+        return how + L"cannot probe: dwmcore.dll uses eXtended Flow Guard";
+    case StartResult::BadTable:
+        return how + L"cannot probe: a table is not a function table in dwmcore.dll";
     }
     return how + L"returned " + std::to_wstring(outcome.start);
 }
