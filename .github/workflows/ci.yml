@@ -44,7 +44,7 @@ jobs:
 
       - name: Upload package
         if: matrix.preset == 'release'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: lumen-glass-${{ github.sha }}
           path: dist/LumenGlass-*-x64/
@@ -67,7 +67,7 @@ jobs:
 
       - name: Upload sanitizer reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: asan-logs
           path: build-asan/asan-logs/

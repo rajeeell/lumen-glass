@@ -128,9 +128,12 @@ tag:
 3. everything else renders exactly as before.
 
 Nothing crosses processes at runtime, and turning the Explorer glass off
-removes the tag with it. Whether the colour matrix values are reachable at
-the hook point is the first thing stage 2 must confirm; the mesh route above
-is the fallback.
+removes the tag with it.
+
+The probe (below) showed that this plan must change: the colour matrix
+effect's code is never called while DWM draws. DWM turns each effect brush
+into one pixel shader when the brush's graph is built, and runs only that
+shader afterwards. See [What the probe found](#what-the-probe-found).
 
 ### Idle cost
 
@@ -166,9 +169,10 @@ two). Repeated crashes are worse. So:
 1. **Host and an empty module** (done). The host, the build check, loading a
    module that hooks nothing, and the crash guard. Tested on DWM's memory and
    handles with the module loaded, and DWM restarts and crashes.
-2. **Find the glass.** Symbol download and resolution, hooking the backdrop
-   rendering, detecting the tag, and logging the shapes found, without
-   changing any pixel.
+2. **Find the glass** (in progress). Symbol download and resolution, and the
+   probe, are built; see [What the probe found](#what-the-probe-found). Next:
+   read the shader pieces DWM links for our glass, and recognise our brushes,
+   still without changing any pixel.
 3. **Refraction.** The pass: lens, dispersion and specular, with a
    `Refraction` setting for strength. The controller starts the host: the
    UAC prompt and the scheduled task. Pixel tests on the taskbar, Start and
@@ -232,6 +236,53 @@ file.
 
 The module is about 130 KB, because it carries its own C runtime as the rest
 of Lumen Glass does. The live test is in [TESTING.md](TESTING.md#live-test-of-the-dwm-host).
+
+## What the probe found
+
+The probe (`tests/live/dwm_probe.cpp`) is a development tool. It points every
+entry of some of `dwmcore.dll`'s C++ function tables at stubs in the module
+(`src/dwm/probe_stubs.asm`). Each stub counts the call, notes the first two
+arguments and jumps on to the original, so DWM behaves exactly as before.
+Then it puts the tables back.
+
+- **Safe to do.** The table addresses come from the symbols, and so do the
+  table lengths. `dwmcore.dll` is built without C++ type information, so its
+  tables sit back to back with nothing in memory to mark where one ends.
+  The stubs are valid targets for Control Flow Guard, which DWM's calls check
+  (`dwmcore.dll` does not use the stricter eXtended Flow Guard; the module
+  checks). DWM ran normally with the stubs in place, and every entry was the
+  original again afterwards.
+- **The colour matrix is not where to look.** Opening Start, quick settings
+  and the notification center for about 12 seconds made no call into
+  `CColorMatrixEffect`'s table, with or without our glass.
+- **Effect graphs become shaders once.** With our glass, the surfaces' brushes
+  made 22 calls to `CEffectBrush::EnsureBrushGraph` and 22 to
+  `CCustomKernelEffect::GetSubgraphShaderLinkingBody`. Without it: 0 and 2.
+  DWM builds each brush's effect graph when the brush first draws. Each
+  effect in it hands DWM a *shader linking body*, a compiled piece of HLSL.
+  DWM links the pieces into one pixel shader with Direct3D's function
+  linking, and from then on runs only that shader.
+- **What that means for refraction.** The blur in our graph is a
+  `CCustomKernelEffect`: a kernel that samples its input at fixed offsets. If
+  the renderer hands DWM a body of its own for our glass's kernel, one that
+  samples at the lens's offsets instead, refraction runs inside DWM's own
+  shader. That means no extra pass, nothing extra per frame, and our glass
+  only. The next step is to read the bodies DWM links (their HLSL signature
+  and constants), and to tell our brushes from others when the graph is
+  built.
+
+| Function | still, 15 s | surfaces, our glass on | surfaces, our glass off |
+| --- | ---: | ---: | ---: |
+| `CEffectBrush::EnsureBrushGraph` | 1 | 22 | 0 |
+| `CCustomKernelEffect::GetSubgraphShaderLinkingBody` | 12 | 22 | 2 |
+| `CPassthroughEffect::GetSubgraphShaderLinkingBody` | 6 | 11 | 1 |
+| `CBrush::Draw` (effect brushes) | 60 | 970 | 1,206 |
+| `CEffectBrush::IsReadyToDraw` | 383 | 3,342 | 2,773 |
+| `CColorMatrixEffect`, any function | 0 | 0 | 0 |
+
+(Windows 11 build 26300, `dwmcore.dll` 10.0.26100.9278. The surfaces phase
+opens and closes Start, quick settings and the notification center, each for
+2.5 seconds.)
 
 ## Open questions
 
