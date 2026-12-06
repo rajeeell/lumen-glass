@@ -20,7 +20,9 @@ Until 1.0.0, minor versions may contain breaking changes.
   counts calls through DWM's function tables without changing what they do.
   It showed that DWM builds each glass brush into one shader from pieces
   handed over through one interface, which is where refraction can go. See
-  [docs/DWM.md](docs/DWM.md#what-the-probe-found).
+  [docs/DWM.md](docs/DWM.md#what-the-probe-found). How DWM's blur shader is
+  built, and a prototype lens kernel in the same shape, are in
+  [docs/DWM.md](docs/DWM.md#how-dwm-builds-the-blur).
 - **DWM host (stage 1 of refraction):** `lumen-dwm-host.exe` loads
   `lumen-dwm.dll` into `dwm.exe` from a folder only administrators can
   change, checks that DWM's DLLs are the builds it prepared for, and loads it

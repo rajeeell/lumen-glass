@@ -170,9 +170,9 @@ two). Repeated crashes are worse. So:
    module that hooks nothing, and the crash guard. Tested on DWM's memory and
    handles with the module loaded, and DWM restarts and crashes.
 2. **Find the glass** (in progress). Symbol download and resolution, and the
-   probe, are built; see [What the probe found](#what-the-probe-found). Next:
-   read the shader pieces DWM links for our glass, and recognise our brushes,
-   still without changing any pixel.
+   probe, are built; see [What the probe found](#what-the-probe-found) and
+   [How DWM builds the blur](#how-dwm-builds-the-blur). Next: recognise our
+   brushes' kernel effects, still without changing any pixel.
 3. **Refraction.** The pass: lens, dispersion and specular, with a
    `Refraction` setting for strength. The controller starts the host: the
    UAC prompt and the scheduled task. Pixel tests on the taskbar, Start and
@@ -283,6 +283,52 @@ Then it puts the tables back.
 (Windows 11 build 26300, `dwmcore.dll` 10.0.26100.9278. The surfaces phase
 opens and closes Start, quick settings and the notification center, each for
 2.5 seconds.)
+
+## How DWM builds the blur
+
+Read from `dwmcore.dll` on disk (10.0.26100.9278), without touching DWM.
+
+- **The pieces are HLSL libraries inside `dwmcore.dll`.** It holds 13
+  compiled function libraries (`lib_4_0`, each with a Direct3D 9 fallback).
+  The blur's are `SymmetricKernelX1` to `X8` and `SymmetricKernelMax`, each
+  also in `MM` and `CC` forms that take one more input. The rest are colour
+  conversions, sampling, lighting, shadows and gradients.
+- **One blur kernel is a short function.**
+  `float4 SymmetricKernelXn(float2 uv0, float4 samplerDataExt)` reads
+  `texture0` with `sampler0` and the constant buffer
+  `Constants { float4 g_tapInfos[n]; }`. For each tap it samples at
+  `uv0 ± tap.xy * samplerDataExt.zw` (`zw` is the size of one texel) and adds
+  both samples times `tap.z`. A Gaussian blur is two of these, one per
+  direction (`CBlurRenderingGraphBuilder::BuildOnePass`), with up to 128 taps
+  per pass.
+- **A body is a 48-byte record.** `ShaderLinkingBody` holds the number of
+  arguments and a pointer to them, the library's size and address, the
+  function's name, the constant buffer's size, and the shader profile.
+  `CCustomKernelEffect` keeps its own body in the object (from offset `0xB0`
+  in this build) and `GetSubgraphShaderLinkingBody` returns a copy. It writes
+  the function's name into the object itself, so changing one object's body
+  changes nothing shared.
+- **Linked shaders are cached by layout, not by body.** `BuildOnePass` gives
+  every kernel effect the shared cache for its tap count
+  (`CCustomKernelEffect::s_rgspCache`, nine of them). The cache key comes from
+  the linking configuration: input formats and sampling. So two kernels with
+  the same number of taps share one linked shader, whatever their bodies.
+  A kernel with a body of ours needs its own cache, or DWM would draw other
+  blurs with our lens, or ours without it.
+
+So the renderer's job for one glass brush is, when its graph is built:
+
+1. Recognise the brush's kernel effects as ours.
+2. Point their body at a library of ours with the same signature
+   ([`src/dwm/shaders/lens_kernel.hlsl`](../src/dwm/shaders/lens_kernel.hlsl),
+   a prototype that compiles to the same shape). Its last two constant rows
+   carry the lens: the glass's rectangle and the corner radius, band and
+   bend. It bends the sampling position, then blurs as DWM does.
+3. Give them a cache of their own.
+
+Step 1 is still open: the effects are made inside the builder, which is not
+reached through a function table, so it needs either a patch to the code
+itself or a way to find the objects after they are made.
 
 ## Open questions
 
