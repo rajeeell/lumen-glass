@@ -38,6 +38,15 @@ Settings SettingsFromIni(const IniDocument& ini);
 // The commented settings file written on first run.
 std::wstring DefaultSettingsText();
 
+// Writes every setting into the text of a settings file and keeps the rest of
+// it: the user's comments, unknown keys and the order of lines. An empty text
+// starts from DefaultSettingsText().
+std::wstring SettingsToIniText(std::wstring_view text, const Settings& settings);
+
+// A number as the settings file writes it: "8", "3.5", "0.25" (at most three
+// decimals, no trailing zeros).
+std::wstring FormatSettingNumber(float value);
+
 // Parses "1/0", "true/false", "yes/no", "on/off" (any case).
 bool ParseBool(std::wstring_view text, bool fallback);
 

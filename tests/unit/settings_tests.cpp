@@ -96,3 +96,42 @@ TEST(RandomFilesAlwaysGiveUsableSettings) {
         CHECK(std::isfinite(s.highlight) && s.highlight >= 0.0f && s.highlight <= 100.0f);
     }
 }
+
+TEST(SettingNumbersAreWrittenShort) {
+    CHECK(FormatSettingNumber(8.0f) == L"8");
+    CHECK(FormatSettingNumber(3.5f) == L"3.5");
+    CHECK(FormatSettingNumber(0.25f) == L"0.25");
+    CHECK(FormatSettingNumber(0.0f) == L"0");
+    CHECK(FormatSettingNumber(-0.0f) == L"0");
+    CHECK(FormatSettingNumber(100.0f) == L"100");
+    CHECK(FormatSettingNumber(std::numeric_limits<float>::quiet_NaN()) == L"0");
+}
+
+TEST(WrittenSettingsReadBack) {
+    Settings s;
+    s.enabled = false;
+    s.start = false;
+    s.windows = false;
+    s.blur = 12.5f;
+    s.tint = 0.0f;
+    s.highlight = 100.0f;
+    s.refraction = 7.0f;
+    for (const wchar_t* text : {L"", L"[Glass]\nBlur=1\n", L"junk\n[Other]\nKey=1\n"}) {
+        CHECK(SettingsFromIni(IniDocument::Parse(SettingsToIniText(text, s))) == s);
+    }
+    CHECK(SettingsFromIni(IniDocument::Parse(SettingsToIniText(L"", Settings{}))) == Settings{});
+}
+
+TEST(WritingSettingsKeepsTheUsersFile) {
+    const std::wstring text = L"; my notes\r\n[Glass]\r\n; softer\r\nBlur = 4\r\nCustom=keep\r\n";
+    Settings s;
+    s.blur = 6.0f;
+    const std::wstring out = SettingsToIniText(text, s);
+    CHECK(out.find(L"; my notes\r\n[Glass]\r\n; softer\r\nBlur = 6\r\nCustom=keep\r\n") == 0);
+    CHECK(out.find(L"\r\n[Surfaces]\r\n") != std::wstring::npos);
+}
+
+TEST(WritingTheDefaultsChangesNothingInTheDefaultFile) {
+    CHECK(SettingsToIniText(DefaultSettingsText(), Settings{}) == DefaultSettingsText());
+    CHECK(SettingsToIniText(L"", Settings{}) == DefaultSettingsText());
+}

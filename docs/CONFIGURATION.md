@@ -7,8 +7,32 @@ Lumen Glass keeps its settings in a plain text file:
 ```
 
 The file is created with comments and default values the first time Lumen
-Glass runs. To edit it, choose **Open settings file** from the tray icon's
-menu, save your changes, then choose **Reload settings**.
+Glass runs.
+
+## The settings window
+
+Click the tray icon, choose **Settings** from its menu, or run
+`lumen-glass.exe` again while it runs. The window has:
+
+- **Glass**, the master switch (`Enabled`). The other settings are greyed
+  out while it is off.
+- **Where**: Taskbar (with Alt+Tab, Task View, menus and window previews),
+  Start menu, and quick settings and notifications.
+- **Look**: sliders for Blur, Tint, Edge light (`Highlight`) and
+  Refraction. Clicking a slider moves it to that point; the arrow keys,
+  Page Up, Page Down, Home and End work too.
+- **Start with Windows** (only in the normal copy, not one started with
+  `--instance`).
+- **Reset to defaults** and **Open settings file**.
+
+Every change shows at once. The window writes the file 0.4 s after the last
+change, and changes only the values in it: comments, other keys and the
+order of the lines stay as they were. It follows the dark or light app mode
+and the accent color, works with the keyboard (Tab, Space, Esc closes it)
+and frees everything it used when it closes.
+
+To edit the file by hand instead, choose **Open settings file**, save your
+changes, then choose **Reload settings** from the tray icon's menu.
 
 > **Pre-release note:** in the current development builds, `Enabled`,
 > `Taskbar`, `Start`, `Blur`, `Tint` and `Highlight` work: they give the
