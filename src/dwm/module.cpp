@@ -225,16 +225,20 @@ void* KernelBodyHook(const void* self, void* body, unsigned subgraph) {
 // --- The lens -------------------------------------------------------------
 
 // The DWM kernels the lens kernels stand in for, and the marker they look for
-// (as in lens_kernel.hlsl). A seven-row kernel is X7; one of more than eight
-// rows is Max, which keeps its row count in row 0's fourth component.
+// (as in lens_kernel.hlsl). A kernel of n rows up to eight is Xn; one of more
+// is Max, which keeps its row count in row 0's fourth component.
 struct Stand {
     const char* replaced;
     const char* lens;
     uint32_t cache; // its slot in s_rgspCache
 };
-constexpr Stand kX7{"SymmetricKernelX7", "LumenKernelX7", 7};
-constexpr Stand kMax{"SymmetricKernelMax", "LumenKernelMax", 0};
-constexpr uint32_t kX7Rows = 7;
+constexpr Stand kStands[] = {
+    {"SymmetricKernelX4", "LumenKernelX4", 4}, {"SymmetricKernelX5", "LumenKernelX5", 5},
+    {"SymmetricKernelX6", "LumenKernelX6", 6}, {"SymmetricKernelX7", "LumenKernelX7", 7},
+    {"SymmetricKernelX8", "LumenKernelX8", 8}, {"SymmetricKernelMax", "LumenKernelMax", 0},
+};
+constexpr uint32_t kFewRowsFrom = 4; // fewer rows have too little room for the lens
+constexpr uint32_t kFewRowsTo = 8;
 constexpr uint32_t kMaxRowsFrom = 9;
 constexpr uint32_t kMaxRows = 128; // the rows a Max kernel uploads
 constexpr float kLensMarker = 7477.0f;
@@ -242,7 +246,7 @@ constexpr float kLensMarker = 7477.0f;
 using lumen::dwm::kLensKernels;
 using lumen::dwm::kLensMaxRows;
 
-bool IsX7(uint32_t rows) { return rows == kX7Rows; }
+bool IsFew(uint32_t rows) { return rows >= kFewRowsFrom && rows <= kFewRowsTo; }
 bool IsMax(uint32_t rows) { return rows >= kMaxRowsFrom && rows <= kLensMaxRows; }
 
 lumen::dwm::Lens g_lens{};
@@ -265,14 +269,14 @@ volatile long g_cacheRetired = 0;
 // keys, which no layout packs to: DWM finds none and links again, with the
 // lens kernels. The shaders stay in the maps, which still own them, so
 // nothing in use is freed. Runs once, in the hook, on the thread that uses
-// the caches.
+// the caches. Which kinds the lens's kernels will be is not known ahead (it
+// follows from their strength), so it retires every kind it stands in for.
 void RetireLinkedShaders() {
     if (!g_caches || InterlockedCompareExchange(&g_cacheRetired, 1, 0) != 0) return;
     uint32_t retired = 0;
-    for (const lumen::dwm::LensKernel& kernel : g_lens.kernels) {
-        if (!IsX7(kernel.rows) && !IsMax(kernel.rows)) continue;
+    for (const Stand& stand : kStands) {
         __try {
-            ShaderMap* map = g_caches[IsX7(kernel.rows) ? kX7.cache : kMax.cache];
+            ShaderMap* map = g_caches[stand.cache];
             if (map && map->count > 0 && map->count < 4096 && map->keys) {
                 for (int32_t i = 0; i < map->count; ++i) {
                     map->keys[2 * i] = ~map->keys[2 * i];
@@ -302,49 +306,47 @@ struct Body {
 };
 static_assert(sizeof(Body) == 48 && offsetof(Body, profile) == 0x2E);
 
-bool Near(float a, float b) { return a - b < 1e-3f && b - a < 1e-3f; }
-
-// Which of our glass's kernels a kernel (its ICompiledEffect interface) is,
-// by its tap rows, or nullptr if none. DWM never changes them after it makes
-// the kernel.
-const lumen::dwm::LensKernel* OursFor(const void* self) {
-    uint32_t count = 0;
+// Whether a kernel (its ICompiledEffect interface) is one the lens bends: a
+// kind the lens stands in for, of a strength in one of the lens's ranges.
+// Gives its row count. DWM never changes the rows after it makes the kernel.
+bool IsOurs(const void* self, uint32_t& count) {
     const float* rows = KernelRows(self, count);
-    float first[4] = {};
-    if (!rows || !SafeCopy(first, rows, sizeof(first))) return nullptr;
-    const float offset = first[0] + first[1]; // one of them is 0: a pass is horizontal or vertical
-    if (first[0] != 0.0f && first[1] != 0.0f) return nullptr;
+    float first[8] = {};
+    if (!rows || (!IsFew(count) && !IsMax(count)) || !SafeCopy(first, rows, sizeof(first))) return false;
+    // One of x and y is 0: a pass is horizontal or vertical.
+    if ((first[0] != 0.0f && first[1] != 0.0f) || (first[4] != 0.0f && first[5] != 0.0f)) return false;
+    const float sigma = lumen::dwm::SigmaOfRows(first[0] + first[1], first[4] + first[5]);
+    if (sigma <= 0.0f) return false;
     for (const lumen::dwm::LensKernel& kernel : g_lens.kernels) {
-        if (kernel.rows && count == kernel.rows && Near(offset, kernel.offset) && Near(first[2], kernel.weight)) {
-            return &kernel;
-        }
+        if (kernel.to > 0.0f && sigma >= kernel.from && sigma <= kernel.to) return true;
     }
-    return nullptr;
+    return false;
 }
 
-// Writes the lens into the constants DWM uploads for one of our kernels,
-// where the lens kernel looks for it: the rows' unused fourth components
-// (X7), or the last two of the 128 rows (Max).
-bool WriteLens(const lumen::dwm::LensKernel& kernel, float* rows, unsigned size) {
+// Writes the lens into the constants DWM uploads for one of our kernels of
+// `count` rows, where the lens kernel looks for it: the first four rows'
+// unused fourth components (X4 to X8), or the last two of the 128 rows (Max).
+bool WriteLens(uint32_t count, float* rows, unsigned size) {
     __try {
         // Development check, independent of the lens kernel: spreads the taps
         // four times as far, which any shader reading these rows shows.
         if (g_lens.debug == 2.0f) {
-            if (size < kernel.rows * 16) return false;
-            for (uint32_t i = 0; i < kernel.rows; ++i) {
+            if (size < count * 16) return false;
+            for (uint32_t i = 0; i < count; ++i) {
                 rows[i * 4 + 0] *= 4.0f;
                 rows[i * 4 + 1] *= 4.0f;
             }
             return true;
         }
         const float dispersion = std::clamp(g_lens.dispersion, 0.0f, 0.99f);
-        if (IsX7(kernel.rows) && size >= kX7Rows * 16) {
-            const float values[7] = {kLensMarker, g_lens.band, g_lens.bend, g_lens.radius,
-                                     g_lens.inset, g_lens.debug, dispersion};
-            for (int i = 0; i < 7; ++i) rows[i * 4 + 3] = values[i];
+        if (IsFew(count) && size >= count * 16) {
+            const float values[4] = {kLensMarker, lumen::dwm::PairOf(g_lens.band, g_lens.bend),
+                                     lumen::dwm::PairOf(g_lens.radius, g_lens.inset),
+                                     dispersion + (g_lens.debug == 1.0f ? 2.0f : 0.0f)};
+            for (int i = 0; i < 4; ++i) rows[i * 4 + 3] = values[i];
             return true;
         }
-        if (IsMax(kernel.rows) && size >= kMaxRows * 16) {
+        if (IsMax(count) && size >= kMaxRows * 16) {
             const float last[4] = {kLensMarker, g_lens.band, g_lens.bend, g_lens.radius};
             const float before[4] = {g_lens.inset, g_lens.debug, dispersion, 0.0f};
             std::memcpy(&rows[127 * 4], last, sizeof(last));
@@ -365,9 +367,10 @@ constexpr size_t kCompiledEffectOffset = 0x10; // the ICompiledEffect interface,
 
 void KernelConstantsHook(const void* self, unsigned subgraph, unsigned size, void* data) {
     g_fillConstants(self, subgraph, size, data);
-    const auto* kernel = OursFor(static_cast<const uint8_t*>(self) + kCompiledEffectOffset);
+    uint32_t count = 0;
+    const bool ours = IsOurs(static_cast<const uint8_t*>(self) + kCompiledEffectOffset, count);
     uint32_t flags = 0;
-    if (data && kernel && WriteLens(*kernel, static_cast<float*>(data), size)) flags |= lumen::dwm::kLensMarked;
+    if (data && ours && WriteLens(count, static_cast<float*>(data), size)) flags |= lumen::dwm::kLensMarked;
     WatchEntry& entry = NextEntry(WatchKind::KernelConstants, reinterpret_cast<uint64_t>(self), _ReturnAddress());
     entry.argument = subgraph | flags;
     entry.count = size / 16;
@@ -375,20 +378,19 @@ void KernelConstantsHook(const void* self, unsigned subgraph, unsigned size, voi
     std::memcpy(entry.name, "constants", sizeof("constants"));
 }
 
-// Whether the lens stands in for a DWM kernel: only for the kinds of our
-// glass's kernels.
+// The lens kernel that stands in for a DWM kernel function, if any.
 const Stand* StandFor(const char* name) {
-    for (const lumen::dwm::LensKernel& kernel : g_lens.kernels) {
-        if (IsX7(kernel.rows) && std::strcmp(name, kX7.replaced) == 0) return &kX7;
-        if (IsMax(kernel.rows) && std::strcmp(name, kMax.replaced) == 0) return &kMax;
+    for (const Stand& stand : kStands) {
+        if (std::strcmp(name, stand.replaced) == 0) return &stand;
     }
     return nullptr;
 }
 
-// GetSubgraphShaderLinkingBody again: every plain kernel of our kernels'
-// kinds gets the lens kernel, which is DWM's blur unless marked, because DWM
-// shares one linked shader between all kernels of a shape. Ours are marked
-// by KernelConstantsHook; this only notes which they are.
+// GetSubgraphShaderLinkingBody again: every plain kernel of the kinds the
+// lens stands in for gets the lens kernel, which is DWM's blur unless
+// marked, because DWM shares one linked shader between all kernels of a
+// shape. Ours are marked by KernelConstantsHook; this only notes which they
+// are.
 void* KernelLensHook(const void* self, void* body, unsigned subgraph) {
     void* result = g_kernelBody(self, body, subgraph);
     Body copy{};
@@ -406,7 +408,8 @@ void* KernelLensHook(const void* self, void* body, unsigned subgraph) {
             copy.function = stand->lens;
             std::memcpy(body, &copy, sizeof(copy));
             flags |= lumen::dwm::kLensReplaced;
-            if (OursFor(self)) flags |= lumen::dwm::kLensMarked;
+            uint32_t count = 0;
+            if (IsOurs(self, count)) flags |= lumen::dwm::kLensMarked;
         }
     }
     LogKernel(WatchKind::KernelLens, self, body, subgraph | flags, _ReturnAddress());
@@ -659,7 +662,8 @@ StartResult Probe(const Handshake& handshake) {
         watchEntries[w] = entry;
     }
     // The lens retires its kernels' caches' shaders: s_rgspCache must be in
-    // dwmcore.dll's writable data. Each lens kernel is X7 or Max, or none.
+    // dwmcore.dll's writable data. Each range of strengths is a real one,
+    // and there is at least one.
     ShaderMap* const* lensCaches = nullptr;
     for (const Watch& watch : handshake.watches) {
         if (watch.kind != WatchKind::KernelLens) continue;
@@ -668,8 +672,8 @@ StartResult Probe(const Handshake& handshake) {
         if (!handshake.lens.caches) return BadWatch(6);
         int kernels = 0;
         for (const lumen::dwm::LensKernel& kernel : handshake.lens.kernels) {
-            if (!kernel.rows) continue;
-            if (!IsX7(kernel.rows) && !IsMax(kernel.rows)) return BadWatch(7);
+            if (kernel.to <= 0.0f) continue;
+            if (!(kernel.from > 0.0f && kernel.from <= kernel.to && kernel.to <= 256.0f)) return BadWatch(7);
             ++kernels;
         }
         if (!kernels) return BadWatch(7);

@@ -9,13 +9,14 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
 namespace lumen::dwm {
 
 inline constexpr uint32_t kHandshakeMagic = 0x57444C4C; // "LLDW"
-inline constexpr uint32_t kHandshakeVersion = 6;
+inline constexpr uint32_t kHandshakeVersion = 7;
 inline constexpr char kStartExport[] = "LumenDwmStart";
 inline constexpr char kProbeExport[] = "LumenDwmProbe";
 inline constexpr char kWatchExport[] = "LumenDwmWatch";
@@ -66,18 +67,46 @@ struct Watch {
     uint32_t function = 0; // where the entry must point now, relative to dwmcore.dll's base
 };
 
-// One kind of blur kernel the lens bends, known by its taps, which follow from
-// the blur's strength: this many rows, and this first row (its offset along
-// either axis, in texels, and its weight). Seven rows is DWM's
-// SymmetricKernelX7 (the taskbar's glass), nine to 126 its SymmetricKernelMax
-// (Start's, and the shell acrylic most surfaces share: docs/SURFACES.md);
-// rows 0 is no kernel.
+// Blur kernels the lens bends, known by their strength: the Gaussian's
+// standard deviation, in texels of the half-resolution texture DWM blurs,
+// from `from` to `to`. The module reads it from a kernel's first two tap
+// rows (see SigmaOfRows). Only kernels of four to eight rows (DWM's
+// SymmetricKernelX4 to X8) or nine to 126 (SymmetricKernelMax) carry the
+// lens; to 0 is no range.
 struct LensKernel {
-    uint32_t rows = 0;
-    float offset = 0;
-    float weight = 0;
+    float from = 0;
+    float to = 0;
 };
-inline constexpr int kLensKernels = 4;
+inline constexpr int kLensKernels = 8;
+
+// The standard deviation, in texels, of the Gaussian whose taps DWM put in
+// these rows, or 0 if they are not such taps. DWM halves the middle texel's
+// weight and pairs texels 0 and 1, 2 and 3, and so on, into one row each, at
+// the pair's weighted middle. So row 1's offset is 2 + w3 / (w2 + w3), where
+// w2 / w3 = exp(5 / (2 sigma^2)), whatever the number of rows; row 0's offset
+// must then be w1 / (w0 / 2 + w1), which checks that the rows are a
+// Gaussian's. `row0` and `row1` are offsets along the pass's axis.
+inline float SigmaOfRows(float row0, float row1) {
+    const double r = static_cast<double>(row1) - 2.0;
+    if (!(r > 0.0 && r < 0.5)) return 0.0f;
+    const double ratio = r / (1.0 - r); // w3 / w2
+    const double sigma2 = -5.0 / (2.0 * std::log(ratio));
+    const double w1 = std::exp(-1.0 / (2.0 * sigma2));
+    const double expected = w1 / (0.5 + w1);
+    if (std::fabs(expected - row0) > 1e-4) return 0.0f;
+    return static_cast<float>(std::sqrt(sigma2));
+}
+
+// The rows' fourth components of a 4- to 8-row kernel (and the debug
+// mapping) carry the lens two values to a float: round(16 a) * 4096 +
+// round(16 b), each 0 to 255.9 (lens_kernel.hlsl unpacks it).
+inline float PairOf(float a, float b) {
+    const auto step = [](float v) {
+        const double q = std::floor(static_cast<double>(v) * 16.0 + 0.5);
+        return q < 0.0 ? 0.0 : (q > 4095.0 ? 4095.0 : q);
+    };
+    return static_cast<float>(step(a) * 4096.0 + step(b));
+}
 inline constexpr uint32_t kLensMaxRows = 126; // rows 126 and 127 carry the lens in a Max kernel
 
 // The lens, for WatchKind::KernelLens. The shape is in texels of the texture
@@ -163,8 +192,8 @@ struct WatchLog {
     uint32_t retired; // KernelLens: linked shaders retired from the lens kernels' caches, plus kCacheRetired once done
     // Why the last Probe refused its watches (0: it did not): 1 unknown kind,
     // 2 a kind twice, 3 two kinds on one entry, 4 an entry not as the host
-    // said, 5 an entry in a probed table, 6 no cache table, 7 no lens kernel,
-    // or one of other than 7 or 9 to 126 rows, 8 the cache table not in
+    // said, 5 an entry in a probed table, 6 no cache table, 7 no range of
+    // strengths for the lens, or one that is not a range, 8 the cache table not in
     // writable data (bits 8 to 19: its protection, 20 to 27: its type's high
     // bits).
     uint32_t refused;

@@ -9,7 +9,7 @@ two routes:
   other XAML hosts (see [EXPLORER.md](EXPLORER.md)). It gives a surface the
   glass's tint, vibrancy and edge lighting.
 - **The lens in DWM** works on DWM's blur kernels (see [DWM.md](DWM.md)). It
-  bends whatever kernel it is told to by that kernel's taps, so it reaches
+  bends the kernels of the blur strengths it is given, so it reaches
   every surface drawn with a kernel it knows, whatever process owns the
   surface.
 
@@ -55,22 +55,24 @@ once. The number of draws says nothing about how big a surface is.
   and classic menus is blurred with nine rows and a first tap row of 0.6643
   and 0.0871, which is Windows' own shell acrylic. It is drawn whether Lumen
   Glass runs or not. Start's glass from the Explorer module uses the same
-  strength, so it has the same kernel. The lens already knows this kernel
-  (`--taps 9,0.6643,0.0871`), so it can bend the volume pop-up, Search, jump
+  strength, so it has the same kernel. Its strength is σ = 6.897 texels at
+  125% (see [DWM.md](DWM.md#which-kernels)), and the lens bends it, so it can bend the volume pop-up, Search, jump
   lists, the Win+X menu, Alt+Tab, Task View and window previews with no new
   work in DWM. The lens trial with `--all` confirms it on screen (see
   [On screen](#on-screen)).
-- **The seven-row kernel is ours.** `7,0.6622,0.1189` appears only while
+- **The seven-row kernel is ours.** `7,0.6622,0.1189` (σ = 5) appears only while
   Lumen Glass runs: it is the taskbar glass. It shows up in the Start, quick
   settings and notification center rows because DWM redraws the taskbar
   under them.
 - **Widgets needs its own entry.** Its board is WinUI 3 (Microsoft.UI.Xaml)
   with WebView2 content in its own process. The Explorer module cannot reach
-  it, but the lens can, once it is given `9,0.6642,0.0899`.
+  it, but the lens can: its kernel `9,0.6642,0.0899` is σ = 6.667, close to
+  the shell's, and one range covers both.
 - **Classic menus have no blur at all.** DWM draws no blur kernel behind a
   `#32768` menu, so the lens has nothing to bend. Such a menu first needs a
-  backdrop of its own, for example a system backdrop set on the menu
-  window. Once it has one, it would use the shared kernel.
+  backdrop of its own, set on the menu window in every app, which means
+  loading code into every app. Lumen Glass leaves them alone (see the
+  roadmap's non-goals).
 - **Most of the rest is XAML in explorer.exe.** Window previews, Alt+Tab,
   Task View and the Win+X menu belong to explorer.exe, which the Explorer
   module is already in. Giving them its tint and edge lighting is a matter
@@ -105,8 +107,8 @@ moving pattern.
 
 ## Caution
 
-The lens marks kernels by their taps, so it bends every surface drawn with
-a kernel it knows, not only Lumen Glass's. For the shell this is the goal.
+The lens marks kernels by their strength, so it bends every surface
+blurred as strongly as one it is given, not only Lumen Glass's. For the shell this is the goal.
 App windows that use acrylic of the same strength would be bent too. Whether
 any do, and whether that is wanted, is still open. Per-app exclusions are on
 the [roadmap](ROADMAP.md).

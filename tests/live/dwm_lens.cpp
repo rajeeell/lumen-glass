@@ -8,14 +8,15 @@
 // DWM links its blur shaders again with the lens in place, and once at the
 // end to leave DWM as it was.
 //
-//   lumen_dwm_lens --symbols <folder with dwmcore.pdb> --taps <rows>,<offset>,<weight> [--taps ...]
+//   lumen_dwm_lens --symbols <folder with dwmcore.pdb> --sigma <texels>[,<to>] [--sigma ...]
 //                  [--band <texels>] [--bend <texels>] [--radius <texels>] [--inset <texels>]
 //                  [--dispersion <0..0.99>] [--debug 1|2] [--all]
 //
-// --taps names a blur kernel for the lens by its first tap row, as
-// lumen_dwm_probe --watch or lumen_dwm_survey prints it: up to four, such as
-// the taskbar's (seven rows), the shell acrylic's (nine) and Widgets'.
-// lumen-dwm.dll must be in the same folder; the screenshots are written there.
+// --sigma names blur kernels for the lens by their strength, the Gaussian's
+// standard deviation in texels, as lumen_dwm_survey prints it: one value
+// (give or take 1%) or a range, up to eight times. The taskbar's at Blur 8
+// and 125% is 5; the shell acrylic's at 125% about 6.9. lumen-dwm.dll must be
+// in the same folder; the screenshots are written there.
 //
 // It also measures what DWM spends on the GPU and CPU while the pattern moves
 // behind the taskbar and an open Start, without the lens and with it.
@@ -354,9 +355,13 @@ int wmain(int argc, wchar_t** argv) {
     bool all = false;
     for (int i = 1; i < argc; ++i) {
         if (std::wcscmp(argv[i], L"--symbols") == 0 && i + 1 < argc) symbolFolder = argv[++i];
-        if (std::wcscmp(argv[i], L"--taps") == 0 && i + 1 < argc && kernels < kLensKernels) {
+        if (std::wcscmp(argv[i], L"--sigma") == 0 && i + 1 < argc && kernels < kLensKernels) {
             LensKernel& kernel = lens.kernels[kernels++];
-            swscanf_s(argv[++i], L"%u,%f,%f", &kernel.rows, &kernel.offset, &kernel.weight);
+            const int read = swscanf_s(argv[++i], L"%f,%f", &kernel.from, &kernel.to);
+            if (read == 1) {
+                kernel.to = kernel.from * 1.01f;
+                kernel.from *= 0.99f;
+            }
         }
         if (std::wcscmp(argv[i], L"--band") == 0) lens.band = NumberAfter(i, argc, argv);
         if (std::wcscmp(argv[i], L"--bend") == 0) lens.bend = NumberAfter(i, argc, argv);
@@ -367,13 +372,13 @@ int wmain(int argc, wchar_t** argv) {
         if (std::wcscmp(argv[i], L"--all") == 0) all = true;
     }
     if (symbolFolder.empty() || kernels == 0) {
-        std::wprintf(L"Usage: lumen_dwm_lens --symbols <folder> --taps <rows>,<offset>,<weight> [--taps ...]"
+        std::wprintf(L"Usage: lumen_dwm_lens --symbols <folder> --sigma <texels>[,<to>] [--sigma ...]"
                      L" [--band n] [--bend n] [--radius n] [--inset n] [--dispersion n] [--debug 1|2] [--all]\n");
         return 2;
     }
     for (const LensKernel& kernel : lens.kernels) {
-        if (!kernel.rows) continue;
-        std::wprintf(L"lens kernel: %u rows, first row %.4f / %.4f\n", kernel.rows, kernel.offset, kernel.weight);
+        if (kernel.to <= 0.0f) continue;
+        std::wprintf(L"lens kernels: sigma %.3f to %.3f texels\n", kernel.from, kernel.to);
     }
     std::wprintf(L"lens: band %.1f, bend %.1f, radius %.1f, inset %.1f texels, dispersion %.2f%ls\n",
                  lens.band, lens.bend, lens.radius, lens.inset, lens.dispersion,
@@ -400,13 +405,9 @@ int wmain(int argc, wchar_t** argv) {
                                         : std::nullopt;
     Check(slot.has_value(), L"found CCustomKernelEffect::GetSubgraphShaderLinkingBody, entry " +
                                 std::to_wstring(slot.value_or(0)));
-    // The lens kernels stand in for DWM's seven-tap and Max kernels only; with
-    // other taps (development checks such as --debug 2) the constants alone
-    // change.
-    bool swapsKernel = false;
-    for (const LensKernel& kernel : lens.kernels) {
-        swapsKernel |= kernel.rows == 7 || (kernel.rows >= 9 && kernel.rows <= kLensMaxRows);
-    }
+    // The lens kernels stand in for DWM's kernels of four to eight rows and
+    // its Max kernel; with --debug 2 the constants alone change.
+    const bool swapsKernel = lens.debug != 2.0f;
     if (swapsKernel) {
         handshake.watches[0] = {WatchKind::KernelLens, table.value_or(0), slot.value_or(0), function.value_or(0)};
     }
@@ -505,23 +506,22 @@ int wmain(int argc, wchar_t** argv) {
                   {L"after the restart", L"taskbar, Start, quick settings"});
     std::wprintf(L"\nwatches active: %u\n", log->active);
     if (log->linkText[0]) std::wprintf(L"last linker error:\n%.2048hs\n", log->linkText);
-    // Constants are as many rows as the kernel has, up to eight; a kernel of
-    // more uploads all 128. The first row tells kernels of as many rows apart.
+    // Each range of strengths: how often the lens went into the constants of
+    // a kernel in it, by the strength its first two rows give.
     for (const LensKernel& kernel : lens.kernels) {
-        if (!kernel.rows) continue;
-        const uint32_t uploaded = kernel.rows <= 8 ? kernel.rows : 128;
+        if (kernel.to <= 0.0f) continue;
         uint32_t marked = 0;
         for (uint32_t i = 0; i < std::min<uint32_t>(static_cast<uint32_t>(log->written), kWatchEntries); ++i) {
             const WatchEntry& e = log->entries[i];
-            const float offset = e.values[0] + e.values[1];
-            if (e.kind == WatchKind::KernelConstants && (e.argument & kLensMarked) && e.count == uploaded &&
-                std::fabs(offset - kernel.offset) < 1e-3f && std::fabs(e.values[2] - kernel.weight) < 1e-3f) {
+            const float sigma = SigmaOfRows(e.values[0] + e.values[1], e.values[4] + e.values[5]);
+            if (e.kind == WatchKind::KernelConstants && (e.argument & kLensMarked) && sigma >= kernel.from &&
+                sigma <= kernel.to) {
                 ++marked;
             }
         }
         wchar_t name[64];
-        std::swprintf(name, std::size(name), L"%u,%.4f,%.4f", kernel.rows, kernel.offset, kernel.weight);
-        Check(marked > 0, L"the lens went into the constants of blur kernel " + std::wstring(name) + L" " +
+        std::swprintf(name, std::size(name), L"sigma %.3f to %.3f", kernel.from, kernel.to);
+        Check(marked > 0, L"the lens went into the constants of blur kernels of " + std::wstring(name) + L" " +
                               std::to_wstring(marked) + L" times");
     }
     if (swapsKernel) Check((log->retired & kCacheRetired) != 0, L"retired " + std::to_wstring(log->retired & ~kCacheRetired) +

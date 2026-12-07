@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The lens kernels (docs/DWM.md, "The lens, as built"): stand-ins for
-// dwmcore.dll's SymmetricKernelX7 and SymmetricKernelMax library functions.
+// dwmcore.dll's SymmetricKernelX4 to X8 and SymmetricKernelMax library
+// functions.
 // The build compiles them with fxc /T lib_4_0 into a header that
 // lumen-dwm.dll carries.
 //
@@ -19,14 +20,19 @@
 //
 //   g_tapInfos[i].xy  tap offset in texels; .z  weight (DWM's, both mirrored taps)
 //
-//   X7, seven rows; the fourth components are unused (zero):
+//   X4 to X8, as many rows; the fourth components are unused (zero), and
+//   the first four carry the lens, two values packed in one where needed:
 //   g_tapInfos[0].w   kLensMarker on our kernels
-//   g_tapInfos[1].w   edge band, in texels: how far in from the edge the lens bends
-//   g_tapInfos[2].w   bend, in texels, at the very edge
-//   g_tapInfos[3].w   corner radius, in texels
-//   g_tapInfos[4].w   inset, in texels, from the source's edge to the glass's
-//   g_tapInfos[5].w   1 to show the mapping instead (see below)
-//   g_tapInfos[6].w   dispersion
+//   g_tapInfos[1].w   Pair(band, bend): the edge band, in texels (how far in
+//                     from the edge the lens bends), and the bend, in texels,
+//                     at the very edge
+//   g_tapInfos[2].w   Pair(corner radius, inset), in texels; the inset is
+//                     from the source's edge to the glass's
+//   g_tapInfos[3].w   the dispersion, plus 2 to show the mapping instead
+//                     (see below)
+//
+//   Pair(a, b) is round(16 a) * 4096 + round(16 b), each 0 to 255.9 in
+//   steps of 1/16: an integer below 2^24, which a float holds exactly.
 //
 //   Max, any number of rows (as an integer in g_tapInfos[0].w); all 128 rows
 //   are uploaded and the rows past the count are unused:
@@ -49,8 +55,8 @@ static const int kSamplerAddressing = 0; // no suffix
 static const int kMirror = 1;            // MM
 static const int kClamp = 2;             // CC
 
-static const int kX7 = 0;  // seven rows
-static const int kMax = 1; // the count in row 0
+// The kernel: its rows for X4 to X8, or kMax (the count in row 0).
+static const int kMax = 0;
 
 struct LensShape {
     bool marked;
@@ -62,16 +68,24 @@ struct LensShape {
     float dispersion;
 };
 
+// The two values of a Pair (see above).
+float2 Unpair(float packed) {
+    const float high = floor(packed / 4096.0);
+    return float2(high, packed - high * 4096.0) / 16.0;
+}
+
 LensShape ReadShape(int kernel) {
     LensShape shape;
-    if (kernel == kX7) {
+    if (kernel != kMax) {
         shape.marked = g_tapInfos[0].w == kLensMarker;
-        shape.band = g_tapInfos[1].w;
-        shape.bend = g_tapInfos[2].w;
-        shape.radius = g_tapInfos[3].w;
-        shape.inset = g_tapInfos[4].w;
-        shape.mapping = g_tapInfos[5].w == 1.0;
-        shape.dispersion = g_tapInfos[6].w;
+        const float2 bandBend = Unpair(g_tapInfos[1].w);
+        const float2 radiusInset = Unpair(g_tapInfos[2].w);
+        shape.band = bandBend.x;
+        shape.bend = bandBend.y;
+        shape.radius = radiusInset.x;
+        shape.inset = radiusInset.y;
+        shape.mapping = g_tapInfos[3].w >= 2.0;
+        shape.dispersion = g_tapInfos[3].w - (shape.mapping ? 2.0 : 0.0);
     } else {
         shape.marked = g_tapInfos[127].x == kLensMarker;
         shape.band = g_tapInfos[127].y;
@@ -109,8 +123,8 @@ float4 Taps(int i, float2 uv, float2 texel, float4 rect, int mode) {
 
 float4 Blur(float2 uv, float2 texel, float4 rect, int mode, int kernel) {
     float4 sum = 0;
-    if (kernel == kX7) {
-        [unroll] for (int i = 0; i < 7; ++i) sum += Taps(i, uv, texel, rect, mode);
+    if (kernel != kMax) {
+        [unroll] for (int i = 0; i < kernel; ++i) sum += Taps(i, uv, texel, rect, mode);
     } else {
         const int count = asint(g_tapInfos[0].w);
         [loop] for (int i = 0; i < count; ++i) sum += Taps(i, uv, texel, rect, mode);
@@ -194,17 +208,23 @@ float4 Kernel(float2 uv0, float4 samplerDataExt, float4 rect, int mode, int kern
 
 static const float4 kWholeTexture = float4(0.0, 0.0, 1.0, 1.0);
 
-export float4 LumenKernelX7(float2 uv0, float4 samplerDataExt) {
-    return Kernel(uv0, samplerDataExt, kWholeTexture, kSamplerAddressing, kX7);
-}
+// The three functions of one kernel kind, named as DWM names its own.
+#define LENS_KERNEL(NAME, KERNEL)                                                                                   \
+    export float4 NAME(float2 uv0, float4 samplerDataExt) {                                                        \
+        return Kernel(uv0, samplerDataExt, kWholeTexture, kSamplerAddressing, KERNEL);                             \
+    }                                                                                                               \
+    export float4 NAME##MM(float2 uv0, float4 samplerDataExt, float4 samplerData) {                               \
+        return Kernel(uv0, samplerDataExt, samplerData, kMirror, KERNEL);                                          \
+    }                                                                                                               \
+    export float4 NAME##CC(float2 uv0, float4 samplerDataExt, float4 samplerData) {                               \
+        return Kernel(uv0, samplerDataExt, samplerData, kClamp, KERNEL);                                           \
+    }
 
-export float4 LumenKernelX7MM(float2 uv0, float4 samplerDataExt, float4 samplerData) {
-    return Kernel(uv0, samplerDataExt, samplerData, kMirror, kX7);
-}
-
-export float4 LumenKernelX7CC(float2 uv0, float4 samplerDataExt, float4 samplerData) {
-    return Kernel(uv0, samplerDataExt, samplerData, kClamp, kX7);
-}
+LENS_KERNEL(LumenKernelX4, 4)
+LENS_KERNEL(LumenKernelX5, 5)
+LENS_KERNEL(LumenKernelX6, 6)
+LENS_KERNEL(LumenKernelX7, 7)
+LENS_KERNEL(LumenKernelX8, 8)
 
 export float4 LumenKernelMax(float2 uv0, float4 samplerDataExt) {
     return Kernel(uv0, samplerDataExt, kWholeTexture, kSamplerAddressing, kMax);

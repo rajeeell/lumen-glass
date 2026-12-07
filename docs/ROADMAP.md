@@ -39,8 +39,7 @@ feedback; open an issue to discuss anything here.
         previews, Alt+Tab, Task View and the Win+X menu
   - [ ] Widgets (WinUI 3 in its own process; refraction through its own
         blur kernel)
-  - [ ] Context menus: the XAML ones in Explorer, and classic (Win32)
-        menus, which have no blur behind them yet
+  - [ ] Context menus: the XAML ones in Explorer
 
 ## 0.3 — App windows
 
@@ -58,3 +57,6 @@ feedback; open an issue to discuss anything here.
 - Restyling the inside of other applications (their own buttons, lists and
   backgrounds).
 - Patching Windows files on disk.
+- Classic (Win32) context menus. Windows draws no blur behind them, so
+  giving them glass would mean loading code into every app; the XAML menus
+  of the shell and Explorer are covered.
