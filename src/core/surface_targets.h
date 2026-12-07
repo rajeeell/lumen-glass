@@ -11,6 +11,7 @@
 #include <iterator>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace lumen {
 
@@ -27,12 +28,65 @@ inline constexpr Surface kAllSurfaces[] = {Surface::Taskbar, Surface::Start, Sur
                                            Surface::Notifications};
 inline constexpr size_t kSurfaceCount = std::size(kAllSurfaces);
 
-// The surface an element may be the background of. It is still checked to be
-// inside that surface (IsSurfaceRootType on an ancestor) before it is changed.
-std::optional<Surface> BackgroundCandidate(std::wstring_view type, std::wstring_view name);
+// A background the module changes. Each belongs to a surface (the process it
+// lives in); explorer.exe has several, which follow the taskbar's setting.
+enum class Part {
+    Taskbar,       // the taskbar's tinted layer
+    Start,         // Start's two panels
+    QuickSettings, // quick settings and its media card
+    Notifications, // the notification center, the calendar and pop-up notifications
+    AltTab,        // the Alt+Tab switcher, in explorer.exe
+    TaskView,      // Task View's full-screen backdrop, in explorer.exe
+    Menu,          // XAML menus in explorer.exe: the Win+X menu, the taskbar's menus
+    TaskbarFlyout, // the taskbar's window previews (and its other flyouts drawn the same way)
+};
 
-// True for the XAML type at the root of the surface (or of one of its parts).
-bool IsSurfaceRootType(Surface surface, std::wstring_view type);
+inline constexpr Part kAllParts[] = {Part::Taskbar, Part::Start,    Part::QuickSettings, Part::Notifications,
+                                     Part::AltTab,  Part::TaskView, Part::Menu,          Part::TaskbarFlyout};
+
+// How the glass takes the place of a part's own background.
+enum class Background {
+    // Windows' tinted layer is hidden and the glass shows what is behind the
+    // window itself (the taskbar).
+    Hidden,
+    // Only Windows' own acrylic brush can see behind the window, so it is
+    // kept with its tint turned off and the whole glass is drawn over it,
+    // under the content (Start, quick settings, notifications).
+    UnderContent,
+    // The acrylic holds the content itself, so nothing can go between them:
+    // the acrylic takes the glass's tint, and the edge light is drawn over
+    // the content, clipped to the rounded corners (Alt+Tab, menus). For a
+    // filled shape (the taskbar's flyouts), the light goes on its parent,
+    // which holds only background layers.
+    TintAndEdgeLight,
+    // The acrylic fills the screen: it takes the glass's tint only (Task View).
+    TintOnly,
+};
+
+// The parts an element may be the background of, from its XAML type, name and
+// its parent's type (some have no name), most likely first. The first part
+// with its root among the element's ancestors (IsPartRootType) is the one;
+// none means the element is left alone. The taskbar and its flyouts share a
+// background control, so one name can mean either.
+std::vector<Part> BackgroundCandidates(std::wstring_view type, std::wstring_view name,
+                                       std::wstring_view parentType = {});
+
+// The first of BackgroundCandidates, if any.
+std::optional<Part> BackgroundCandidate(std::wstring_view type, std::wstring_view name,
+                                        std::wstring_view parentType = {});
+
+// Whether BackgroundCandidate needs the parent's type to decide: the module
+// looks it up only then.
+bool NeedsParentType(std::wstring_view type, std::wstring_view name);
+
+// True for the XAML type at the root of the part (or of one of its pieces).
+bool IsPartRootType(Part part, std::wstring_view type);
+
+Surface SurfaceOfPart(Part part);
+Background BackgroundOf(Part part);
+
+// A short English name, for messages: "taskbar", "alt-tab", "menu".
+const wchar_t* PartName(Part part);
 
 // The executable that hosts the surface, such as L"explorer.exe".
 const wchar_t* HostExecutable(Surface surface);
@@ -44,13 +98,6 @@ std::optional<Surface> SurfaceOfExecutable(std::wstring_view fileName);
 // "quick-settings", "notifications".
 const wchar_t* SurfaceName(Surface surface);
 
-// How the glass replaces the surface's own background:
-//   false (the taskbar): Windows' tinted layer is hidden and the glass shows
-//         what is behind the window itself;
-//   true (the panels): only Windows' own acrylic brush can see behind the
-//         window, so it is kept with its tint turned off and the glass is
-//         drawn over it.
-bool KeepsWindowsAcrylic(Surface surface);
 
 // Whether the surface's process runs sandboxed (an AppContainer): it can
 // only read the module, and wait on our process, if we allow app packages to.

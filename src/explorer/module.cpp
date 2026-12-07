@@ -472,6 +472,28 @@ PanelShape ShapeOf(const wux::Thickness& thickness, const wux::CornerRadius& rad
     return shape;
 }
 
+// The corner radius a filled rectangle is drawn with: its own, or else that
+// of the nearest rounded control or border above it, which clips it (the
+// taskbar's flyouts are rounded by their background control).
+float RoundingOf(const wux::Shapes::Rectangle& rectangle) {
+    if (rectangle.RadiusX() > 0.0) return static_cast<float>(rectangle.RadiusX());
+    wux::DependencyObject current = wux::Media::VisualTreeHelper::GetParent(rectangle);
+    for (int depth = 0; current && depth < 4; ++depth) {
+        wux::CornerRadius radius{};
+        if (const auto control = current.try_as<wux::Controls::Control>()) {
+            radius = control.CornerRadius();
+        } else if (const auto border = current.try_as<wux::Controls::Border>()) {
+            radius = border.CornerRadius();
+        } else if (const auto grid = current.try_as<wux::Controls::Grid>()) {
+            radius = grid.CornerRadius();
+        }
+        const double largest = std::max({radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft});
+        if (largest > 0.0) return static_cast<float>(largest);
+        current = wux::Media::VisualTreeHelper::GetParent(current);
+    }
+    return 0.0f;
+}
+
 // Makes sure `glass` is our container, attached where it belongs for
 // `background`. XAML draws an element's child visual above the element's own
 // content and below the elements after it, so the glass goes on:
@@ -479,10 +501,12 @@ PanelShape ShapeOf(const wux::Thickness& thickness, const wux::CornerRadius& rad
 //            background layers and sits under the icons;
 //   a panel with no children (Start, pop-up notifications): the panel;
 //   a Grid with content (quick settings, the notification center): our layer
-//            in that Grid.
+//            in that Grid;
+//   TintAndEdgeLight (Alt+Tab, menus): the Border itself, so the edge light
+//            is drawn over its content.
 // Returns false, changing nothing, if that place is used by someone else's
 // visual or the panel is of a kind we do not handle (glass or nothing).
-bool EnsureGlass(Surface surface, const wux::UIElement& background, std::shared_ptr<GlassState>& glass) {
+bool EnsureGlass(Part part, const wux::UIElement& background, std::shared_ptr<GlassState>& glass) {
     if (glass) {
         auto host = glass->host.get();
         if (host && ElementCompositionPreview::GetElementChildVisual(host) == glass->root) {
@@ -495,8 +519,23 @@ bool EnsureGlass(Surface surface, const wux::UIElement& background, std::shared_
     auto state = std::make_shared<GlassState>();
     wux::FrameworkElement host{nullptr};
     std::optional<PanelShape> shape;
-    if (!KeepsWindowsAcrylic(surface)) {
+    const Background kind = BackgroundOf(part);
+    if (kind == Background::Hidden) {
         host = wux::Media::VisualTreeHelper::GetParent(background).try_as<wux::FrameworkElement>();
+    } else if (kind == Background::TintAndEdgeLight) {
+        if (const auto border = background.try_as<wux::Controls::Border>()) {
+            host = border;
+            shape = ShapeOf(border.BorderThickness(), border.CornerRadius());
+        } else if (const auto rectangle = background.try_as<wux::Shapes::Rectangle>()) {
+            // A taskbar flyout: the light goes on the rectangle's parent,
+            // which holds only the background layers.
+            host = wux::Media::VisualTreeHelper::GetParent(background).try_as<wux::FrameworkElement>();
+            shape = PanelShape{0.0f, RoundingOf(rectangle)};
+        } else {
+            return false;
+        }
+    } else if (kind == Background::TintOnly) {
+        return false; // draws nothing
     } else if (const auto border = background.try_as<wux::Controls::Border>()) {
         if (border.Child()) return false;
         host = border;
@@ -549,13 +588,26 @@ bool EnsureGlass(Surface surface, const wux::UIElement& background, std::shared_
 // Shows the current look: one sprite per layer, bottom first. Sprites and
 // brushes are reused, so switching the glass on and off or changing the look
 // makes (almost) no new objects.
-void ShowGlass(GlassState& state) {
+void ShowGlass(GlassState& state, Part part) {
     const auto host = state.host.get();
     if (!host) throw winrt::hresult_error(E_UNEXPECTED);
     unsigned version = 0;
     const GlassLook look = CurrentLook(version);
-    const auto layers = KeepsWindowsAcrylic(g_surface) ? PanelGlassLayers(look, RasterScale(host))
-                                                       : TaskbarGlassLayers(look, RasterScale(host));
+    const float scale = RasterScale(host);
+    std::vector<GlassLayer> layers;
+    switch (BackgroundOf(part)) {
+    case Background::Hidden:
+        layers = TaskbarGlassLayers(look, scale);
+        break;
+    case Background::UnderContent:
+        layers = PanelGlassLayers(look, scale);
+        break;
+    case Background::TintAndEdgeLight:
+        layers = EdgeLightLayers(look, scale);
+        break;
+    case Background::TintOnly:
+        break;
+    }
     const auto compositor = state.root.Compositor();
     auto children = state.root.Children();
     state.lookVersion = 0;
@@ -589,13 +641,15 @@ void ClearGlass(GlassState& state) {
 // two panels.
 
 struct Target {
+    Part part = Part::Taskbar;
     winrt::weak_ref<wux::UIElement> element;
     winrt::Windows::UI::Core::CoreDispatcher dispatcher{nullptr};
     winrt::Windows::Foundation::IInspectable original{nullptr}; // taskbar: local Opacity before we changed it
     bool hadLocalValue = false;
-    winrt::weak_ref<wux::Media::AcrylicBrush> cleared; // Start: the acrylic whose tint we turned off
-    int64_t backgroundCallback = 0;                     // Start: watches the border for a new brush
+    winrt::weak_ref<wux::Media::AcrylicBrush> cleared; // the acrylic whose tint we changed (all but the taskbar)
+    int64_t backgroundCallback = 0;                     // watches the element for a new brush
     bool applied = false;                // background hidden and glass shown
+    unsigned lookVersion = 0;            // the look shown, once applied
     std::shared_ptr<GlassState> glass;   // kept once made; touched only on the target's UI thread
 };
 
@@ -607,75 +661,88 @@ std::atomic<bool> g_enabled{false};
 
 void UpdateTargetsOnThisThread() noexcept;
 
-// The Start menu's acrylic brushes whose tint is turned off, with the values
-// to put back. Start draws its panels with an acrylic brush that shows what is
+// Acrylic brushes of Windows' whose tint we changed, with the values to put
+// back. Start draws its panels with an acrylic brush that shows what is
 // behind the window; a brush we make ourselves, or a backdrop brush of our
 // own, only shows a solid colour or nothing in Start. So the glass keeps
 // Windows' brush, with its tint off, and draws over it: the glass's backdrop
 // layer then shows the windows behind Start, made more vivid and frosted to
-// the Blur setting. The panels may share one brush, so each is counted.
-struct ClearedBrush {
+// the Blur setting. Alt+Tab, Task View and menus keep their acrylic too, with
+// the glass's tint (core/surface_targets, Background). Elements may share one
+// brush (menus share a theme brush), so each is counted.
+struct HeldBrush {
     winrt::weak_ref<wux::Media::AcrylicBrush> brush;
     void* key = nullptr; // the brush's identity, for finding it again
+    winrt::Windows::UI::Color tintColor{};
     double tintOpacity = 0.0;
     winrt::Windows::Foundation::IReference<double> luminosity{nullptr};
     int users = 0;
 };
-std::mutex g_clearedMutex;
-std::vector<ClearedBrush>& g_cleared = *new std::vector<ClearedBrush>; // never destroyed, like g_targets
+std::mutex g_heldMutex;
+std::vector<HeldBrush>& g_held = *new std::vector<HeldBrush>; // never destroyed, like g_targets
 
-void ClearTint(const wux::Media::AcrylicBrush& brush) {
+// Counts one more user of the brush, noting Windows' values the first time.
+void HoldBrush(const wux::Media::AcrylicBrush& brush) {
     void* key = winrt::get_abi(brush);
     {
-        std::lock_guard lock(g_clearedMutex);
+        std::lock_guard lock(g_heldMutex);
         // Forget brushes Windows has let go of: nothing is left to restore.
-        std::erase_if(g_cleared, [](const ClearedBrush& entry) { return !entry.brush.get(); });
-        for (auto& entry : g_cleared) {
+        std::erase_if(g_held, [](const HeldBrush& entry) { return !entry.brush.get(); });
+        for (auto& entry : g_held) {
             if (entry.key == key && entry.brush.get() == brush) {
                 ++entry.users;
                 return;
             }
         }
     }
-    ClearedBrush entry;
+    HeldBrush entry;
     entry.brush = winrt::make_weak(brush);
     entry.key = key;
+    entry.tintColor = brush.TintColor();
     entry.tintOpacity = brush.TintOpacity();
     entry.luminosity = brush.TintLuminosityOpacity();
     entry.users = 1;
-    brush.TintOpacity(0.0);
-    try {
-        brush.TintLuminosityOpacity(winrt::Windows::Foundation::IReference<double>(0.0));
-    } catch (...) {
-        brush.TintOpacity(entry.tintOpacity);
-        throw;
-    }
-    std::lock_guard lock(g_clearedMutex);
-    g_cleared.push_back(std::move(entry));
+    std::lock_guard lock(g_heldMutex);
+    g_held.push_back(std::move(entry));
 }
 
-// Puts the tint back once no panel uses the brush with the glass any more.
-void RestoreTint(const wux::Media::AcrylicBrush& brush) noexcept {
-    std::optional<ClearedBrush> restore;
+// Puts Windows' values back once no element uses the brush with the glass.
+void ReleaseBrush(const wux::Media::AcrylicBrush& brush) noexcept {
+    std::optional<HeldBrush> restore;
     {
-        std::lock_guard lock(g_clearedMutex);
-        for (auto it = g_cleared.begin(); it != g_cleared.end(); ++it) {
+        std::lock_guard lock(g_heldMutex);
+        for (auto it = g_held.begin(); it != g_held.end(); ++it) {
             if (it->key != winrt::get_abi(brush)) continue;
             if (--it->users == 0) {
                 restore.emplace(std::move(*it));
-                g_cleared.erase(it);
+                g_held.erase(it);
             }
             break;
         }
     }
     if (!restore) return;
     try {
+        brush.TintColor(restore->tintColor);
         brush.TintOpacity(restore->tintOpacity);
         brush.TintLuminosityOpacity(restore->luminosity);
     } catch (...) {
     }
 }
 
+// Gives a held brush the glass's tint: none under the panels' glass, the
+// glass's own where the acrylic holds the content.
+void PaintBrush(const wux::Media::AcrylicBrush& brush, Background kind) {
+    if (kind == Background::UnderContent) {
+        brush.TintOpacity(0.0);
+        brush.TintLuminosityOpacity(winrt::Windows::Foundation::IReference<double>(0.0));
+        return;
+    }
+    unsigned version = 0;
+    const AcrylicTint tint = ShellAcrylicTint(CurrentLook(version));
+    brush.TintColor(ToColor(tint.color));
+    brush.TintOpacity(tint.opacity);
+    brush.TintLuminosityOpacity(winrt::Windows::Foundation::IReference<double>(tint.luminosity));
+}
 // The brush a panel (a Border or a Grid) draws with now.
 wux::Media::AcrylicBrush PanelBrush(const wux::UIElement& element) {
     if (const auto border = element.try_as<wux::Controls::Border>()) {
@@ -684,30 +751,44 @@ wux::Media::AcrylicBrush PanelBrush(const wux::UIElement& element) {
     if (const auto panel = element.try_as<wux::Controls::Panel>()) {
         return panel.Background().try_as<wux::Media::AcrylicBrush>();
     }
+    if (const auto shape = element.try_as<wux::Shapes::Shape>()) {
+        return shape.Fill().try_as<wux::Media::AcrylicBrush>();
+    }
     return nullptr;
 }
 
 // The panel's Background property, to hear when Windows gives it a new brush.
 wux::DependencyProperty PanelBackgroundProperty(const wux::UIElement& element) {
-    return element.try_as<wux::Controls::Border>() ? wux::Controls::Border::BackgroundProperty()
-                                                   : wux::Controls::Panel::BackgroundProperty();
+    if (element.try_as<wux::Controls::Border>()) return wux::Controls::Border::BackgroundProperty();
+    if (element.try_as<wux::Shapes::Shape>()) return wux::Shapes::Shape::FillProperty();
+    return wux::Controls::Panel::BackgroundProperty();
 }
 
-// Panels: makes sure the brush the panel draws with now is the one with its
-// tint off. Windows gives the panel a new brush when the theme changes.
-void TrackPanelBrush(const wux::UIElement& element, Target& target) {
+// Every part but the taskbar: makes sure the brush the element draws with now
+// is held and has the glass's tint. Windows gives the element a new brush
+// when the theme changes. `repaint`: the look changed, paint it again.
+void TrackPanelBrush(const wux::UIElement& element, Target& target, bool repaint = false) {
     const auto current = PanelBrush(element);
     const auto cleared = target.cleared.get();
-    if (cleared && cleared == current) return;
-    if (cleared) RestoreTint(cleared);
+    if (cleared && cleared == current) {
+        if (repaint) PaintBrush(current, BackgroundOf(target.part));
+        return;
+    }
+    if (cleared) ReleaseBrush(cleared);
     target.cleared = nullptr;
     if (!current) throw winrt::hresult_error(E_UNEXPECTED); // glass or nothing
-    ClearTint(current);
+    HoldBrush(current);
+    try {
+        PaintBrush(current, BackgroundOf(target.part));
+    } catch (...) {
+        ReleaseBrush(current);
+        throw;
+    }
     target.cleared = winrt::make_weak(current);
 }
 
 void HideBackground(const wux::UIElement& element, Target& target) {
-    if (!KeepsWindowsAcrylic(g_surface)) {
+    if (BackgroundOf(target.part) == Background::Hidden) {
         const auto property = wux::UIElement::OpacityProperty();
         const auto local = element.ReadLocalValue(property);
         target.hadLocalValue = local != wux::DependencyProperty::UnsetValue();
@@ -724,7 +805,7 @@ void HideBackground(const wux::UIElement& element, Target& target) {
 }
 
 void RestoreBackground(const wux::UIElement& element, Target& target) {
-    if (!KeepsWindowsAcrylic(g_surface)) {
+    if (BackgroundOf(target.part) == Background::Hidden) {
         const auto property = wux::UIElement::OpacityProperty();
         if (target.hadLocalValue) element.SetValue(property, target.original);
         else element.ClearValue(property);
@@ -736,26 +817,38 @@ void RestoreBackground(const wux::UIElement& element, Target& target) {
         element.UnregisterPropertyChangedCallback(PanelBackgroundProperty(element), target.backgroundCallback);
         target.backgroundCallback = 0;
     }
-    if (const auto cleared = target.cleared.get()) RestoreTint(cleared);
+    if (const auto cleared = target.cleared.get()) ReleaseBrush(cleared);
     target.cleared = nullptr;
 }
 
 // Brings one target in line with g_enabled and the current look. On the
 // target's UI thread.
 void UpdateTarget(const wux::UIElement& element, Target& target, bool enabled, unsigned lookVersion) {
-    if (enabled && (!target.applied || !target.glass || target.glass->lookVersion != lookVersion)) {
+    const Background kind = BackgroundOf(target.part);
+    const bool drawsGlass = kind != Background::TintOnly;
+    if (enabled && (!target.applied || target.lookVersion != lookVersion ||
+                    (drawsGlass && (!target.glass || target.glass->lookVersion != lookVersion)))) {
         // Glass or nothing: without glass the background is left as it is.
-        if (!EnsureGlass(g_surface, element, target.glass)) {
-            if (target.applied) RestoreBackground(element, target);
-            target.applied = false;
-            return;
+        if (drawsGlass) {
+            if (!EnsureGlass(target.part, element, target.glass)) {
+                if (target.applied) RestoreBackground(element, target);
+                target.applied = false;
+                target.lookVersion = 0;
+                return;
+            }
+            ShowGlass(*target.glass, target.part);
         }
-        ShowGlass(*target.glass);
-        if (!target.applied) HideBackground(element, target);
+        if (!target.applied) {
+            HideBackground(element, target);
+        } else if (kind != Background::Hidden) {
+            TrackPanelBrush(element, target, true); // the new look's tint
+        }
         target.applied = true;
-    } else if (enabled && target.applied && KeepsWindowsAcrylic(g_surface)) {
+        target.lookVersion = lookVersion;
+    } else if (enabled && target.applied && kind != Background::Hidden) {
         TrackPanelBrush(element, target);
     } else if (!enabled && target.applied) {
+        target.lookVersion = 0;
         if (target.glass) ClearGlass(*target.glass);
         RestoreBackground(element, target);
         target.applied = false;
@@ -797,6 +890,7 @@ void UpdateTargetsOnThisThread() noexcept {
             auto it = g_targets.find(handle);
             if (it == g_targets.end()) continue;
             it->second.applied = target.applied;
+            it->second.lookVersion = target.lookVersion;
             it->second.hadLocalValue = target.hadLocalValue;
             it->second.original = target.original;
             it->second.cleared = target.cleared;
@@ -899,10 +993,10 @@ class Tap : public winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCal
                         g_targets.erase(it);
                     }
                 }
-                // A Start panel taken away with its brush's tint off: put the
-                // tint back, as the brush may be used again.
+                // An element taken away with its brush's tint changed: put
+                // the tint back, as the brush may be used again.
                 if (removed) {
-                    if (const auto cleared = removed->cleared.get()) RestoreTint(cleared);
+                    if (const auto cleared = removed->cleared.get()) ReleaseBrush(cleared);
                 }
             }
         } catch (...) {
@@ -932,19 +1026,27 @@ class Tap : public winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCal
 
   private:
     void OnAdd(const ParentChildRelation& relation, const VisualElement& element) {
-        // Only this process's own surface: an Explorer module never touches a
+        if (!g_knownHost) return;
+        const std::wstring_view type = element.Type ? element.Type : L"";
+        const std::wstring_view name = element.Name ? element.Name : L"";
+        // Menus, which need their parent's type, are explorer.exe's only.
+        std::wstring parentType;
+        if (g_surface == Surface::Taskbar && NeedsParentType(type, name)) parentType = TypeOf(relation.Parent);
+        // Only this process's own parts: an Explorer module never touches a
         // Start element, and the other way round.
-        if (!g_knownHost ||
-            BackgroundCandidate(element.Type ? element.Type : L"", element.Name ? element.Name : L"") != g_surface) {
-            return;
-        }
+        auto candidates = BackgroundCandidates(type, name, parentType);
+        std::erase_if(candidates, [](Part candidate) { return SurfaceOfPart(candidate) != g_surface; });
+        if (candidates.empty()) return;
         winrt::Windows::Foundation::IInspectable object;
         winrt::check_hresult(diagnostics_->GetIInspectableFromHandle(element.Handle,
                                                                      reinterpret_cast<::IInspectable**>(winrt::put_abi(object))));
         const auto uiElement = object.try_as<wux::UIElement>();
-        if (!uiElement || !HasSurfaceAncestor(relation.Parent)) return;
+        if (!uiElement) return;
+        const auto part = PartOfAncestors(relation.Parent, candidates);
+        if (!part) return;
 
         Target target;
+        target.part = *part;
         target.element = winrt::make_weak(uiElement);
         target.dispatcher = uiElement.Dispatcher();
         {
@@ -953,7 +1055,7 @@ class Tap : public winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCal
             g_targets.emplace(element.Handle, std::move(target));
         }
         if (!g_enabled.load()) return;
-        if (!KeepsWindowsAcrylic(g_surface)) {
+        if (BackgroundOf(*part) == Background::Hidden) {
             // We are on the element's UI thread here, so apply at once: the
             // background never flashes when a taskbar is created.
             UpdateTargetsOnThisThread();
@@ -965,21 +1067,34 @@ class Tap : public winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCal
         }
     }
 
-    // Walks up from the parent to check this element belongs to our surface,
-    // not to some other XAML the process hosts (such as the taskbar's
-    // thumbnail popups).
-    bool HasSurfaceAncestor(InstanceHandle parentHandle) const {
+    // The XAML type of an element, or empty.
+    std::wstring TypeOf(InstanceHandle handle) const {
+        winrt::Windows::Foundation::IInspectable object;
+        if (FAILED(diagnostics_->GetIInspectableFromHandle(handle,
+                                                           reinterpret_cast<::IInspectable**>(winrt::put_abi(object)))) ||
+            !object) {
+            return {};
+        }
+        return std::wstring(winrt::get_class_name(object));
+    }
+
+    // Walks up from the parent to find which of the candidate parts this
+    // element belongs to, if any: not some other XAML the process hosts.
+    std::optional<Part> PartOfAncestors(InstanceHandle parentHandle, const std::vector<Part>& candidates) const {
         winrt::Windows::Foundation::IInspectable object;
         if (FAILED(diagnostics_->GetIInspectableFromHandle(parentHandle,
                                                            reinterpret_cast<::IInspectable**>(winrt::put_abi(object))))) {
-            return false;
+            return std::nullopt;
         }
         auto current = object.try_as<wux::DependencyObject>();
         for (int depth = 0; current && depth < 64; ++depth) {
-            if (IsSurfaceRootType(g_surface, winrt::get_class_name(current))) return true;
+            const winrt::hstring type = winrt::get_class_name(current);
+            for (const Part candidate : candidates) {
+                if (IsPartRootType(candidate, type)) return candidate;
+            }
             current = wux::Media::VisualTreeHelper::GetParent(current);
         }
-        return false;
+        return std::nullopt;
     }
 
     void StartAdvise() {
@@ -1064,7 +1179,7 @@ LRESULT CALLBACK ControlWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
         LRESULT applied = 0;
         for (const auto& [handle, target] : g_targets) {
             // Counted once the glass shows the current look.
-            applied += target.applied && target.glass && target.glass->lookVersion == lookVersion ? 1 : 0;
+            applied += target.applied && target.lookVersion == lookVersion ? 1 : 0;
         }
         return kReplyOk + applied;
     }

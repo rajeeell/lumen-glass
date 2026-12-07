@@ -19,38 +19,123 @@ bool EqualsIgnoringCase(std::wstring_view a, std::wstring_view b) {
 
 constexpr std::wstring_view kBorder = L"Windows.UI.Xaml.Controls.Border";
 constexpr std::wstring_view kGrid = L"Windows.UI.Xaml.Controls.Grid";
+constexpr std::wstring_view kMenuPresenter = L"Windows.UI.Xaml.Controls.MenuFlyoutPresenter";
 
 } // namespace
 
-std::optional<Surface> BackgroundCandidate(std::wstring_view type, std::wstring_view name) {
-    // The taskbar's tinted background layer.
-    if (type == L"Windows.UI.Xaml.Shapes.Rectangle" && name == L"BackgroundFill") return Surface::Taskbar;
+std::vector<Part> BackgroundCandidates(std::wstring_view type, std::wstring_view name, std::wstring_view parentType) {
+    // The taskbar's tinted background layer. The window previews draw theirs
+    // with the same control.
+    if (type == L"Windows.UI.Xaml.Shapes.Rectangle" && name == L"BackgroundFill") {
+        return {Part::Taskbar, Part::TaskbarFlyout};
+    }
+    if (const auto part = BackgroundCandidate(type, name, parentType)) return {*part};
+    return {};
+}
+
+std::optional<Part> BackgroundCandidate(std::wstring_view type, std::wstring_view name, std::wstring_view parentType) {
+    // The taskbar's tinted background layer (or a taskbar flyout's).
+    if (type == L"Windows.UI.Xaml.Shapes.Rectangle" && name == L"BackgroundFill") return Part::Taskbar;
     // The Start menu's acrylic, behind the menu and behind its side panel.
-    if (type == kBorder && name == L"AcrylicBorder") return Surface::Start;
+    if (type == kBorder && name == L"AcrylicBorder") return Part::Start;
     // Quick settings: the toggles and sliders, and the media card above them.
     if (type == kGrid && (name == L"ControlCenterRegion" || name == L"MediaTransportControlsRegion")) {
-        return Surface::QuickSettings;
+        return Part::QuickSettings;
     }
     // The notification list and the calendar, and each pop-up notification.
     if (type == kGrid && (name == L"NotificationCenterGrid" || name == L"CalendarCenterGrid")) {
-        return Surface::Notifications;
+        return Part::Notifications;
     }
-    if (type == kBorder && name == L"ToastBackgroundBorder") return Surface::Notifications;
+    if (type == kBorder && name == L"ToastBackgroundBorder") return Part::Notifications;
+    // Alt+Tab's rounded panel, which holds the windows' thumbnails.
+    if (type == kBorder && name == L"BackgroundElement") return Part::AltTab;
+    // Task View's backdrop, under the thumbnails and the desktops bar.
+    if (type == kBorder && name == L"BackgroundDimmingLayer") return Part::TaskView;
+    // A menu's acrylic: the unnamed Border at the root of the presenter's template.
+    if (type == kBorder && name.empty() && parentType == kMenuPresenter) return Part::Menu;
     return std::nullopt;
 }
 
-bool IsSurfaceRootType(Surface surface, std::wstring_view type) {
-    switch (surface) {
-    case Surface::Taskbar:
+bool NeedsParentType(std::wstring_view type, std::wstring_view name) { return type == kBorder && name.empty(); }
+
+bool IsPartRootType(Part part, std::wstring_view type) {
+    switch (part) {
+    case Part::Taskbar:
         return type == L"Taskbar.TaskbarFrame";
-    case Surface::Start:
+    case Part::Start:
         return type == L"StartMenu.StartBlendedFlexFrame";
-    case Surface::QuickSettings:
+    case Part::QuickSettings:
         return type == L"ControlCenter.ControlCenterPage";
-    case Surface::Notifications:
+    case Part::Notifications:
         return type == L"ActionCenter.NotificationCenterPage" || type == L"ActionCenter.ToastCenterPage";
+    case Part::AltTab:
+        return type == L"WindowsInternal.ComposableShell.Experiences.Switcher.AltTab";
+    case Part::TaskView:
+        return type == L"WindowsInternal.ComposableShell.Experiences.Switcher.TaskViewTimeline";
+    case Part::Menu:
+        return type == kMenuPresenter;
+    case Part::TaskbarFlyout:
+        return type == L"Taskbar.FlyoutFrame";
     }
     return false;
+}
+
+Surface SurfaceOfPart(Part part) {
+    switch (part) {
+    case Part::Start:
+        return Surface::Start;
+    case Part::QuickSettings:
+        return Surface::QuickSettings;
+    case Part::Notifications:
+        return Surface::Notifications;
+    case Part::Taskbar:
+    case Part::AltTab:
+    case Part::TaskView:
+    case Part::Menu:
+    case Part::TaskbarFlyout:
+        break;
+    }
+    return Surface::Taskbar;
+}
+
+Background BackgroundOf(Part part) {
+    switch (part) {
+    case Part::Taskbar:
+        return Background::Hidden;
+    case Part::Start:
+    case Part::QuickSettings:
+    case Part::Notifications:
+        return Background::UnderContent;
+    case Part::AltTab:
+    case Part::Menu:
+    case Part::TaskbarFlyout:
+        return Background::TintAndEdgeLight;
+    case Part::TaskView:
+        return Background::TintOnly;
+    }
+    return Background::Hidden;
+}
+
+const wchar_t* PartName(Part part) {
+    switch (part) {
+    case Part::Taskbar:
+        return L"taskbar";
+    case Part::Start:
+        return L"start";
+    case Part::QuickSettings:
+        return L"quick-settings";
+    case Part::Notifications:
+        return L"notifications";
+    case Part::AltTab:
+        return L"alt-tab";
+    case Part::TaskView:
+        return L"task-view";
+    case Part::Menu:
+        return L"menu";
+    case Part::TaskbarFlyout:
+        return L"taskbar-flyout";
+    }
+    return L"";
 }
 
 const wchar_t* HostExecutable(Surface surface) {
@@ -88,7 +173,6 @@ const wchar_t* SurfaceName(Surface surface) {
     return L"";
 }
 
-bool KeepsWindowsAcrylic(Surface surface) { return surface != Surface::Taskbar; }
 
 bool HostIsSandboxed(Surface surface) { return surface == Surface::Notifications; }
 

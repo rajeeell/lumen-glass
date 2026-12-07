@@ -82,4 +82,20 @@ std::vector<GlassLayer> TaskbarGlassLayers(const GlassLook& look, float rasterSc
 // rim on the bottom edge too. The module clips it to the panel's corners.
 std::vector<GlassLayer> PanelGlassLayers(const GlassLook& look, float rasterScale);
 
+// The tint given to Windows' own acrylic on a surface where nothing can go
+// between the acrylic and its content (Alt+Tab, menus, Task View): the same
+// strength as a panel's tint layer, with the acrylic's luminosity layer off.
+struct AcrylicTint {
+    Rgba color;              // opaque: the acrylic's TintColor
+    double opacity = 0.0;    // TintOpacity
+    double luminosity = 0.0; // TintLuminosityOpacity
+    bool operator==(const AcrylicTint&) const = default;
+};
+AcrylicTint ShellAcrylicTint(const GlassLook& look);
+
+// The light drawn over such a surface and its content: the soft glow under
+// the top edge and the rims on the top and bottom edges. No backdrop, tint
+// or sheen, which would cover the content.
+std::vector<GlassLayer> EdgeLightLayers(const GlassLook& look, float rasterScale);
+
 } // namespace lumen

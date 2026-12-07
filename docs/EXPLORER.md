@@ -65,10 +65,11 @@ layer, by setting its `Opacity` to 0.
 **Glass or nothing:** if the glass cannot be placed (for example, something
 else already put a visual there), the background is left exactly as it is.
 
-There is a second `BackgroundFill` in Explorer, behind the thumbnail popup
+There is a second `BackgroundFill` in Explorer, behind the window preview
 that appears when you hover over an app. It sits under `Taskbar.FlyoutFrame`,
-not `Taskbar.TaskbarFrame`, so the module leaves it alone: popups stay
-readable. The matching rules are in
+not `Taskbar.TaskbarFrame`, so it is not the taskbar's: it gets the treatment
+of [Explorer's other surfaces](#alt-tab-task-view-menus-and-previews). The
+matching rules are in
 [`src/core/surface_targets.cpp`](../src/core/surface_targets.cpp) and are
 unit tested.
 
@@ -268,6 +269,42 @@ three effects:
   when the foreground changes). When the notification center opens, its
   host is awake, and the controller loads the module then. The hook is
   removed as soon as the module answers or the glass is no longer wanted.
+
+## Alt+Tab, Task View, menus and previews
+
+explorer.exe draws more of the shell with XAML than the taskbar, and the
+module, already there, reaches it too. These parts follow the `Taskbar`
+setting. Their backgrounds (build 26300):
+
+| Part | Root element | Background |
+| --- | --- | --- |
+| Alt+Tab | `WindowsInternal.ComposableShell.Experiences.Switcher.AltTab` | `Border BackgroundElement` |
+| Task View | `WindowsInternal.ComposableShell.Experiences.Switcher.TaskViewTimeline` | `Border BackgroundDimmingLayer` |
+| Menus (Win+X, the taskbar's) | `Windows.UI.Xaml.Controls.MenuFlyoutPresenter` | its unnamed `Border` child |
+| Window previews | `Taskbar.FlyoutFrame` | `Rectangle BackgroundFill` |
+
+Each is drawn with Windows' acrylic, which shows what is behind the window
+and which the lens in DWM bends (see [SURFACES.md](SURFACES.md)). Unlike
+Start's, Alt+Tab's and the menus' acrylic `Border`s hold the content
+themselves, so nothing can be put between the acrylic and the content, and
+the module does not rearrange Windows' elements. So:
+
+- **Tint.** The acrylic brush takes the glass's tint: black (white in the
+  light theme) at the strength of the panels' tint layer, with the
+  acrylic's luminosity layer off, so the glass is clearer and darker than
+  Windows' grey. Windows' values are noted and put back exactly when the
+  glass turns off, as for Start (menus share one brush, which is counted).
+- **Edge light.** A child visual on the `Border` (for a preview, on the
+  `Grid` that holds only its background layers) with the glow under the top
+  edge and the rims on the top and bottom edges, clipped to the rounded
+  corners. Over the content, which is why there is no sheen: the light is
+  thin bands along the edges only.
+- **Task View** fills the screen, so it takes the tint only.
+
+A menu's background has no name; the module looks up the parent's type only
+for unnamed `Border`s in explorer.exe. Live run (build 26300, 125%): each
+part changed with the glass on and matched its first screenshot exactly
+after Lumen Glass quit (Alt+Tab up to the live thumbnails behind it).
 
 ## Safety rules
 

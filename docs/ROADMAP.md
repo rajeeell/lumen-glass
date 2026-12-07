@@ -36,11 +36,12 @@ feedback; open an issue to discuss anything here.
         View and window previews (drawn in the lens trial; Lumen Glass
         starts the DWM host, which turns it on from the settings; next, the
         band narrows on small surfaces)
-  - [ ] Tint and edge lighting on the XAML surfaces in Explorer: window
+  - [x] Tint and edge lighting on the XAML surfaces in Explorer: window
         previews, Alt+Tab, Task View and the Win+X menu
   - [ ] Widgets (WinUI 3 in its own process; refraction through its own
         blur kernel)
-  - [ ] Context menus: the XAML ones in Explorer
+  - [ ] Context menus: the XAML ones in Explorer (the Win+X menu and the
+        taskbar's menus are done; File Explorer's are still to check)
 
 ## 0.3 — App windows
 
