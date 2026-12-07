@@ -99,6 +99,46 @@ Sample Measure(HANDLE process) {
     return s;
 }
 
+// Measures once private memory has stopped changing. The controller uses the
+// segment heap (see res/lumen-glass.manifest), which gives freed pages back to
+// Windows about a second after they are freed, not at once. Right after a busy
+// burst of messages, up to a few hundred KB of private memory is already free
+// but not yet given back, and a sample taken then sees more or less of it
+// depending only on timing. Waiting until memory holds still for two of those
+// periods removes that noise; a leak is still there after the wait.
+Sample MeasureSettled(HANDLE process) {
+    constexpr ULONGLONG kStableMs = 2000;
+    constexpr ULONGLONG kMaxWaitMs = 10000;
+    const ULONGLONG start = GetTickCount64();
+    ULONGLONG stableSince = start;
+    Sample s = Measure(process);
+    while (GetTickCount64() - stableSince < kStableMs && GetTickCount64() - start < kMaxWaitMs) {
+        Sleep(50);
+        const Sample next = Measure(process);
+        if (next.privateBytes != s.privateBytes) stableSince = GetTickCount64();
+        s = next;
+    }
+    return s;
+}
+
+// Least-squares slope of private memory against the cycle count, in bytes per
+// cycle. A leak grows steadily with the cycles; the slope ignores where in that
+// line any one sample happens to fall.
+double GrowthPerCycle(const std::vector<double>& cycles, const std::vector<Sample>& samples) {
+    const double n = static_cast<double>(samples.size());
+    double sumX = 0, sumY = 0, sumXX = 0, sumXY = 0;
+    for (size_t i = 0; i < samples.size(); ++i) {
+        const double x = cycles[i];
+        const double y = static_cast<double>(samples[i].privateBytes);
+        sumX += x;
+        sumY += y;
+        sumXX += x * x;
+        sumXY += x * y;
+    }
+    const double denominator = n * sumXX - sumX * sumX;
+    return denominator > 0 ? (n * sumXY - sumX * sumY) / denominator : 0.0;
+}
+
 void PrintSample(const char* label, const Sample& s) {
     std::printf("  %-12s private %8.1f KB  handles %4lu  GDI %3lu  USER %3lu  CPU %6.1f ms\n", label,
                 s.privateBytes / 1024.0, s.handles, s.gdi, s.user, s.cpu100ns / 10000.0);
@@ -193,11 +233,13 @@ bool ReadBytes(const std::wstring& path, std::vector<uint8_t>& bytes) {
 
 std::vector<uint8_t> Ascii(const char* text) { return std::vector<uint8_t>(text, text + std::strlen(text)); }
 
+constexpr char kValidSettings[] = "[General]\r\nEnabled=1\r\n[Glass]\r\nBlur=12\r\nRefraction=20\r\n";
+
 // Rewrites settings.ini with one of several kinds of content.
 void WriteVariant(const std::wstring& path, int variant, std::mt19937& rng) {
     switch (variant % 7) {
     case 0:
-        WriteBytes(path, Ascii("[General]\r\nEnabled=1\r\n[Glass]\r\nBlur=12\r\nRefraction=20\r\n"));
+        WriteBytes(path, Ascii(kValidSettings));
         break;
     case 1:
         WriteBytes(path, Ascii("[General]\nEnabled=off\n[Surfaces]\nTaskbar=0\n"));
@@ -310,6 +352,23 @@ int wmain(int argc, wchar_t** argv) {
     unsigned long long expected = 0;
     bool responsive = true;
 
+    auto exerciseOnce = [&] {
+        DWORD_PTR result = 0;
+        const bool answered = SendMessageTimeoutW(hwnd, exercise, 0, 0, SMTO_ABORTIFHUNG, 5000, &result) != 0;
+        if (answered && result == ++expected) return;
+        DWORD code = 0;
+        // A crashing process may still be writing its report: give it a moment.
+        if (WaitForSingleObject(controller.process.Get(), 2000) == WAIT_OBJECT_0 &&
+            GetExitCodeProcess(controller.process.Get(), &code)) {
+            Fail("the controller crashed or exited during the exercise");
+            std::printf("  after %llu cycles, exit code 0x%08lX\n", expected - 1, code);
+        } else {
+            Fail(answered ? "the exercise counter is wrong (was the message handled?)"
+                          : "the controller stopped responding");
+        }
+        responsive = false;
+    };
+
     auto runCycles = [&](int count, int& variant) {
         for (int i = 0; i < count && responsive; ++i) {
             if (i % 25 == 0) WriteVariant(settingsPath, variant++, rng);
@@ -317,33 +376,35 @@ int wmain(int argc, wchar_t** argv) {
                 DWORD_PTR ignored = 0;
                 SendMessageTimeoutW(hwnd, taskbarCreated, 0, 0, SMTO_ABORTIFHUNG, 5000, &ignored);
             }
-            DWORD_PTR result = 0;
-            const bool answered = SendMessageTimeoutW(hwnd, exercise, 0, 0, SMTO_ABORTIFHUNG, 5000, &result) != 0;
-            if (!answered || result != ++expected) {
-                DWORD code = 0;
-                // A crashing process may still be writing its report: give it a moment.
-                if (WaitForSingleObject(controller.process.Get(), 2000) == WAIT_OBJECT_0 &&
-                    GetExitCodeProcess(controller.process.Get(), &code)) {
-                    Fail("the controller crashed or exited during the exercise");
-                    std::printf("  after %llu cycles, exit code 0x%08lX\n", expected - 1, code);
-                } else {
-                    Fail(answered ? "the exercise counter is wrong (was the message handled?)"
-                                  : "the controller stopped responding");
-                }
-                responsive = false;
-                return;
-            }
+            exerciseOnce();
         }
     };
 
+    // Every memory sample is taken in the same state: the same valid settings
+    // file just loaded, then the controller left alone until memory settles.
+    // Otherwise a sample also measures which file the controller last read.
+    auto checkpoint = [&] {
+        WriteBytes(settingsPath, Ascii(kValidSettings));
+        if (responsive) exerciseOnce();
+        return MeasureSettled(controller.process.Get());
+    };
+
+    // Growth is the trend through several samples after the warm-up, so no
+    // single sample decides the result.
+    constexpr int kSegments = 4;
     int variant = 0;
     const int warmup = options.cycles / 5;
+    const int measured = options.cycles - warmup;
     runCycles(warmup, variant);
-    const Sample afterWarmup = Measure(controller.process.Get());
-    runCycles((options.cycles - warmup) / 2, variant);
-    const Sample middle = Measure(controller.process.Get());
-    runCycles(options.cycles - warmup - (options.cycles - warmup) / 2, variant);
-    const Sample end = Measure(controller.process.Get());
+    std::vector<Sample> samples{checkpoint()};
+    std::vector<double> sampledAt{0.0};
+    for (int segment = 1; segment <= kSegments && responsive; ++segment) {
+        runCycles(measured * segment / kSegments - measured * (segment - 1) / kSegments, variant);
+        samples.push_back(checkpoint());
+        sampledAt.push_back(static_cast<double>(measured) * segment / kSegments);
+    }
+    const Sample& afterWarmup = samples.front();
+    const Sample& end = samples.back();
 
     if (!responsive) {
         TerminateProcess(controller.process.Get(), 1);
@@ -361,17 +422,19 @@ int wmain(int argc, wchar_t** argv) {
     Check(GetFileAttributesW(settingsPath.c_str()) != INVALID_FILE_ATTRIBUTES,
           "a deleted settings file was not written again");
 
-    PrintSample("after warm-up", afterWarmup);
-    PrintSample("middle", middle);
-    PrintSample("end", end);
+    for (size_t i = 0; i < samples.size(); ++i) {
+        char label[32] = "after warm-up";
+        if (i > 0) std::snprintf(label, sizeof(label), "+%.0f cycles", sampledAt[i]);
+        PrintSample(label, samples[i]);
+    }
 
-    // 5. Growth. The second half must be flat: a real leak grows steadily.
+    // 5. Growth. After the warm-up memory must be flat: a real leak grows
+    // steadily with the cycles, while caches and heap buckets level off.
     std::printf("[5] growth\n");
-    const double cycles = options.cycles - warmup;
-    const double growthKb = (static_cast<double>(end.privateBytes) - static_cast<double>(middle.privateBytes)) / 1024.0;
-    const double totalGrowth = static_cast<double>(end.privateBytes) - static_cast<double>(afterWarmup.privateBytes);
-    std::printf("  private growth over the second half: %.1f KB (limit %.0f KB), %.2f bytes per cycle overall\n",
-                growthKb, options.maxGrowthKb, totalGrowth / cycles);
+    const double perCycle = GrowthPerCycle(sampledAt, samples);
+    const double growthKb = perCycle * measured / 1024.0;
+    std::printf("  private growth trend over %d cycles: %.1f KB (limit %.0f KB), %.2f bytes per cycle\n", measured,
+                growthKb, options.maxGrowthKb, perCycle);
     Check(growthKb <= options.maxGrowthKb, "private memory kept growing (leak)");
     Check(end.handles <= afterWarmup.handles + 2, "kernel handle count kept growing (handle leak)");
     Check(end.gdi <= afterWarmup.gdi + 2, "GDI object count kept growing (GDI leak)");
@@ -381,8 +444,9 @@ int wmain(int argc, wchar_t** argv) {
     std::printf("[6] idle for %d s\n", options.idleSeconds);
     WriteBytes(settingsPath, Ascii(""));
     SendMessageTimeoutW(hwnd, exercise, 0, 0, SMTO_ABORTIFHUNG, 5000, &ignored);
-    Sleep(1000); // let anything the last message started finish
-    const Sample idleStart = Measure(controller.process.Get());
+    // Lets anything the last message started finish, including the heap
+    // giving freed pages back.
+    const Sample idleStart = MeasureSettled(controller.process.Get());
     Sleep(static_cast<DWORD>(options.idleSeconds) * 1000);
     const Sample idleEnd = Measure(controller.process.Get());
     const double idleCpuMs = (idleEnd.cpu100ns - idleStart.cpu100ns) / 10000.0;

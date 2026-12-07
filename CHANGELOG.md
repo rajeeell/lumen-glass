@@ -137,5 +137,13 @@ Until 1.0.0, minor versions may contain breaking changes.
 - Renamed the project from Lumen Dock to Lumen Glass. The goal is now glass
   transparency across the whole desktop (taskbar, Start, flyouts and app
   windows) instead of a dock.
+- The soak test's growth check no longer fails at random in Debug builds. It
+  measured private memory the moment the last message returned, but the
+  controller's segment heap gives freed pages back to Windows about a second
+  later, so a sample could include up to a few hundred KB of memory that was
+  already free. The soak now waits for memory to settle, samples five times
+  with the same settings file loaded, and checks the trend through those
+  samples over the whole run after the warm-up. The limit is unchanged and
+  the check is stricter: it now catches a 24-byte leak per cycle in Release.
 
 [Unreleased]: https://github.com/rajeeell/lumen-glass/commits/main
