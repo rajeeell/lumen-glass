@@ -91,8 +91,8 @@ std::wstring DefaultSettingsText() {
            L"Tint=20\r\n"
            L"; Brightness of the light on the glass edge (0 to 100).\r\n"
            L"Highlight=60\r\n"
-           L"; How strongly the glass edge bends what is behind it (0 to 40). Not used yet.\r\n"
-           L"Refraction=14\r\n";
+           L"; How far the glass edge bends what is behind it, in DIPs (0 to 40; 0 turns it off).\r\n"
+           L"Refraction=24\r\n";
 }
 
 } // namespace lumen

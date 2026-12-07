@@ -33,8 +33,9 @@ feedback; open an issue to discuss anything here.
       surface takes which route: [SURFACES.md](SURFACES.md))
   - [ ] Refraction on every surface drawn with the shell's acrylic: the
         volume pop-up, Search, jump lists, the Win+X menu, Alt+Tab, Task
-        View and window previews (drawn in the lens trial; next, the
-        controller turns it on, and the band narrows on small surfaces)
+        View and window previews (drawn in the lens trial; the DWM host turns it on from the settings;
+        next, the controller starts the host, and the band narrows on
+        small surfaces)
   - [ ] Tint and edge lighting on the XAML surfaces in Explorer: window
         previews, Alt+Tab, Task View and the Win+X menu
   - [ ] Widgets (WinUI 3 in its own process; refraction through its own

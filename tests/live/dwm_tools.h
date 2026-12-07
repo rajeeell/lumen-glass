@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "dwm/handshake.h"
+#include "dwm/lens_setup.h"
 #include "win/unique_handle.h"
 
 namespace lumen::dwm::tools {
@@ -36,24 +37,6 @@ inline std::wstring SystemPath(const wchar_t* name) {
     wchar_t folder[MAX_PATH]{};
     GetSystemDirectoryW(folder, MAX_PATH);
     return std::wstring(folder) + L"\\" + name;
-}
-
-// The entry of a function table that points at `function`, read from the
-// DLL file as built (relative to its base, before relocation).
-inline std::optional<uint32_t> FindSlot(const std::wstring& dll, uint32_t table, uint32_t function, uint32_t entries) {
-    const HMODULE mapped = LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE);
-    if (!mapped) return std::nullopt;
-    const auto* base = reinterpret_cast<const uint8_t*>(reinterpret_cast<uintptr_t>(mapped) & ~uintptr_t{3});
-    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
-    std::optional<uint32_t> slot;
-    for (uint32_t i = 0; i < entries && !slot && table + 8 * (i + 1) <= nt->OptionalHeader.SizeOfImage; ++i) {
-        uint64_t value = 0;
-        std::memcpy(&value, base + table + 8 * i, sizeof(value));
-        if (value - nt->OptionalHeader.ImageBase == function) slot = i;
-    }
-    FreeLibrary(mapped);
-    return slot;
 }
 
 template <typename T>

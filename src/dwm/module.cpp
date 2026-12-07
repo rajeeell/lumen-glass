@@ -260,27 +260,41 @@ struct ShaderMap {
     void** values;
     int32_t count;
 };
-// s_rgspCache (set by Probe), and whether the lens kernels' caches have been
-// retired (once in the life of the process).
+// s_rgspCache (set by Probe); whether the lens kernels' caches have been
+// retired since the lens last came on; and whether the lens kernels are
+// handed out now (a KernelLens watch is in).
 ShaderMap* const* g_caches = nullptr;
 volatile long g_cacheRetired = 0;
+volatile bool g_swapping = false;
+
+// A retired key's second half: a 32-bit value, then padding, which retiring
+// sets to this mark so that a later pass leaves the key alone. Inverting it
+// again would make it DWM's key once more.
+constexpr uint64_t kRetiredMark = 0x4C454E5300000000ull; // "LENS"
+constexpr uint64_t kMarkBits = 0xFFFFFFFF00000000ull;
 
 // Retires the linked shaders the lens kernels' caches hold by inverting their
 // keys, which no layout packs to: DWM finds none and links again, with the
 // lens kernels. The shaders stay in the maps, which still own them, so
-// nothing in use is freed. Runs once, in the hook, on the thread that uses
-// the caches. Which kinds the lens's kernels will be is not known ahead (it
-// follows from their strength), so it retires every kind it stands in for.
+// nothing in use is freed. Runs once each time the lens comes on, in a hook,
+// on the thread that uses the caches: the first of GetSubgraphShaderLinkingBody
+// (DWM links a new shape) and FillConstantBuffer (DWM draws a kernel). DWM
+// may have linked every shape before the lens came on, and then only the
+// second is ever called. Which kinds the lens's kernels will be is not known
+// ahead (it follows from their strength), so it retires every kind it stands
+// in for.
 void RetireLinkedShaders() {
-    if (!g_caches || InterlockedCompareExchange(&g_cacheRetired, 1, 0) != 0) return;
+    if (!g_swapping || !g_caches || InterlockedCompareExchange(&g_cacheRetired, 1, 0) != 0) return;
     uint32_t retired = 0;
     for (const Stand& stand : kStands) {
         __try {
             ShaderMap* map = g_caches[stand.cache];
             if (map && map->count > 0 && map->count < 4096 && map->keys) {
                 for (int32_t i = 0; i < map->count; ++i) {
+                    uint64_t& second = map->keys[2 * i + 1];
+                    if ((second & kMarkBits) == kRetiredMark) continue;
                     map->keys[2 * i] = ~map->keys[2 * i];
-                    map->keys[2 * i + 1] ^= 0xFFFFFFFFull; // the key's second half: a 32-bit value, then padding
+                    second = ((second ^ 0xFFFFFFFFull) & ~kMarkBits) | kRetiredMark;
                     ++retired;
                 }
             }
@@ -358,6 +372,18 @@ bool WriteLens(uint32_t count, float* rows, unsigned size) {
     return false;
 }
 
+// Clears the lens's mark from the constants of a kernel that is not ours
+// (now). DWM fills only the rows it uses, into constants it keeps: a mark
+// written while a kernel was ours, or while the lens was on, would stay and
+// keep the lens on.
+void Unmark(uint32_t count, float* rows, unsigned size) {
+    __try {
+        if (IsFew(count) && size >= count * 16 && rows[3] == kLensMarker) rows[3] = 0.0f;
+        if (IsMax(count) && size >= kMaxRows * 16 && rows[127 * 4] == kLensMarker) rows[127 * 4] = 0.0f;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
 // CCustomKernelEffect::FillConstantBuffer, called on the effect itself (its
 // IEffectInstance interface): copies the tap rows into the constants DWM
 // uploads, every frame DWM draws the kernel, so the lens goes in here.
@@ -366,11 +392,13 @@ FillConstantsFn g_fillConstants = nullptr;
 constexpr size_t kCompiledEffectOffset = 0x10; // the ICompiledEffect interface, from the effect
 
 void KernelConstantsHook(const void* self, unsigned subgraph, unsigned size, void* data) {
+    RetireLinkedShaders();
     g_fillConstants(self, subgraph, size, data);
     uint32_t count = 0;
     const bool ours = IsOurs(static_cast<const uint8_t*>(self) + kCompiledEffectOffset, count);
     uint32_t flags = 0;
     if (data && ours && WriteLens(count, static_cast<float*>(data), size)) flags |= lumen::dwm::kLensMarked;
+    if (data && !ours) Unmark(count, static_cast<float*>(data), size);
     WatchEntry& entry = NextEntry(WatchKind::KernelConstants, reinterpret_cast<uint64_t>(self), _ReturnAddress());
     entry.argument = subgraph | flags;
     entry.count = size / 16;
@@ -582,6 +610,7 @@ void Unwatch() {
         if (*patch.entry == patch.hook) WriteEntry(patch.entry, patch.original);
     }
     g_watchPatchCount = 0;
+    g_swapping = false;
     UnwatchLinker();
     g_lumenWatch.active = 0;
 }
@@ -647,11 +676,19 @@ StartResult Probe(const Handshake& handshake) {
         for (int v = 0; v < w; ++v) {
             if (watchEntries[v] == entry) return BadWatch(3); // two kinds on one entry
         }
-        if (!watch.table || watch.slot >= kSlotsPerProbe ||
-            !HasProtection(image, reinterpret_cast<uintptr_t>(entry), sizeof(uint64_t), PAGE_READONLY) ||
-            *entry != image.base + watch.function || !IsCode(image, *entry)) {
-            return BadWatch(4);
+        // An entry this module watches already points at its hook: what
+        // counts is the original it holds.
+        uint64_t current = 0;
+        if (watch.table && watch.slot < kSlotsPerProbe &&
+            HasProtection(image, reinterpret_cast<uintptr_t>(entry), sizeof(uint64_t), PAGE_READONLY)) {
+            current = *entry;
+            for (int i = 0; i < g_watchPatchCount; ++i) {
+                if (g_watchPatches[i].entry == entry && g_watchPatches[i].hook == current) {
+                    current = g_watchPatches[i].original;
+                }
+            }
         }
+        if (current != image.base + watch.function || !IsCode(image, current)) return BadWatch(4);
         for (int p = 0; p < kMaxProbes; ++p) {
             const uintptr_t start = image.base + handshake.probeTables[p];
             const auto at = reinterpret_cast<uintptr_t>(entry);
@@ -662,21 +699,18 @@ StartResult Probe(const Handshake& handshake) {
         watchEntries[w] = entry;
     }
     // The lens retires its kernels' caches' shaders: s_rgspCache must be in
-    // dwmcore.dll's writable data. Each range of strengths is a real one,
-    // and there is at least one.
+    // dwmcore.dll's writable data. Each range of strengths is a real one.
+    // With none, the lens is paused: its kernels stand in, none is bent.
     ShaderMap* const* lensCaches = nullptr;
     for (const Watch& watch : handshake.watches) {
         if (watch.kind != WatchKind::KernelLens) continue;
         const uintptr_t caches = image.base + handshake.lens.caches;
         const size_t bytes = kKernelCaches * sizeof(void*);
         if (!handshake.lens.caches) return BadWatch(6);
-        int kernels = 0;
         for (const lumen::dwm::LensKernel& kernel : handshake.lens.kernels) {
             if (kernel.to <= 0.0f) continue;
             if (!(kernel.from > 0.0f && kernel.from <= kernel.to && kernel.to <= 256.0f)) return BadWatch(7);
-            ++kernels;
         }
-        if (!kernels) return BadWatch(7);
         if (!HasProtection(image, caches, bytes, PAGE_READWRITE) &&
             !HasProtection(image, caches, bytes, PAGE_WRITECOPY)) {
             MEMORY_BASIC_INFORMATION page{};
@@ -686,6 +720,7 @@ StartResult Probe(const Handshake& handshake) {
         lensCaches = reinterpret_cast<ShaderMap* const*>(caches);
     }
 
+    const bool wasSwapping = g_swapping;
     Unprobe();
     g_lumenProbe.dwmcoreBase = image.base;
     for (int p = 0; p < kMaxProbes; ++p) {
@@ -715,9 +750,10 @@ StartResult Probe(const Handshake& handshake) {
     // The hooks read their originals; set them first. They stay set, so a
     // call already in a hook still finds its original.
     g_lens = handshake.lens;
-    // Retiring is once per DWM process, never undone: a second pass would
-    // invert the retired keys back.
+    // When the lens comes on (it was off), the hooks retire what the caches
+    // hold, once: shapes DWM linked while it was off are plain.
     g_caches = lensCaches;
+    if (lensCaches && !wasSwapping) InterlockedExchange(&g_cacheRetired, 0);
     for (int w = 0; w < kMaxWatches; ++w) {
         if (!watchEntries[w]) continue;
         const uint64_t original = *watchEntries[w];
@@ -739,6 +775,7 @@ StartResult Probe(const Handshake& handshake) {
         g_watchPatches[g_watchPatchCount++] = {watchEntries[w], *watchEntries[w], hook};
         WriteEntry(watchEntries[w], hook);
     }
+    g_swapping = lensCaches != nullptr;
     g_lumenWatch.linkFailures = 0;
     g_lumenWatch.linkText[0] = 0;
     const bool linker = lensCaches && WatchLinker();

@@ -32,7 +32,7 @@ Windows=1
 Blur=8
 Tint=20
 Highlight=60
-Refraction=14
+Refraction=24
 ```
 
 | Section | Key | Values | Default | Meaning |
@@ -45,7 +45,7 @@ Refraction=14
 | `Glass` | `Blur` | 0 to 30 | `8` | How frosted the glass is (the blur's standard deviation, in DIPs). `0` is clear glass |
 | `Glass` | `Tint` | 0 to 100 | `20` | How much the glass darkens what is behind it (lightens it in the light theme), so icons and text stay readable |
 | `Glass` | `Highlight` | 0 to 100 | `60` | Brightness of the light on the glass: the bright top edge, the glow under it and the sheen. `0` turns it off |
-| `Glass` | `Refraction` | 0 to 40 | `14` | How far the glass edge bends what is behind it, in DIPs. Not used yet |
+| `Glass` | `Refraction` | 0 to 40 | `24` | How far the glass edge bends what is behind it, in DIPs, on the taskbar, Start and the flyouts ([how](DWM.md)). Needs the DWM host. `0` turns it off |
 
 The glass follows Windows' light or dark mode (Settings > Personalization >
 Colors) and changes when you switch.

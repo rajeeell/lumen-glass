@@ -398,35 +398,15 @@ int wmain(int argc, wchar_t** argv) {
 
     Handshake handshake;
     Check(ReadExpectedModules(handshake, error), L"builds read " + error);
-    const auto table = symbols->Rva("??_7CCustomKernelEffect@@6BICompiledEffect@Composition@UI@Windows@@@");
-    const auto function = symbols->Rva("?GetSubgraphShaderLinkingBody@CCustomKernelEffect@@UEBA?AUShaderLinkingBody@@I@Z");
-    const auto slot = table && function ? FindSlot(dwmcorePath, *table, *function,
-                                                   std::min<uint32_t>(symbols->SizeAt(*table) / 8, kSlotsPerProbe))
-                                        : std::nullopt;
-    Check(slot.has_value(), L"found CCustomKernelEffect::GetSubgraphShaderLinkingBody, entry " +
-                                std::to_wstring(slot.value_or(0)));
+    const auto setup = FindLensSetup(*symbols, dwmcorePath, error);
+    Check(setup.has_value(), L"found GetSubgraphShaderLinkingBody, FillConstantBuffer and the shader caches " + error);
+    if (!setup) return 1;
     // The lens kernels stand in for DWM's kernels of four to eight rows and
     // its Max kernel; with --debug 2 the constants alone change.
     const bool swapsKernel = lens.debug != 2.0f;
-    if (swapsKernel) {
-        handshake.watches[0] = {WatchKind::KernelLens, table.value_or(0), slot.value_or(0), function.value_or(0)};
-    }
-    const auto instanceTable = symbols->Rva(
-        "??_7CCustomKernelEffect@@6B?$CMILRefCountBaseT@UIEffectInstance@Composition@UI@Windows@@VCMilObjectDeleter@@@@@");
-    const auto fill = symbols->Rva("?FillConstantBuffer@CCustomKernelEffect@@UEBAXIIPEAX@Z");
-    const auto fillSlot =
-        instanceTable && fill
-            ? FindSlot(dwmcorePath, *instanceTable, *fill,
-                       std::min<uint32_t>(symbols->SizeAt(*instanceTable) / 8, kSlotsPerProbe))
-            : std::nullopt;
-    Check(fillSlot.has_value(),
-          L"found CCustomKernelEffect::FillConstantBuffer, entry " + std::to_wstring(fillSlot.value_or(0)));
-    handshake.watches[1] = {WatchKind::KernelConstants, instanceTable.value_or(0), fillSlot.value_or(0),
-                            fill.value_or(0)};
-    const auto caches = symbols->Rva(
-        "?s_rgspCache@CCustomKernelEffect@@0PAV?$unique_ptr@VCShaderCache@@U?$default_delete@VCShaderCache@@@std@@@std@@A");
-    Check(caches.has_value(), L"found CCustomKernelEffect::s_rgspCache");
-    lens.caches = caches.value_or(0);
+    if (swapsKernel) handshake.watches[0] = setup->body;
+    handshake.watches[1] = setup->constants;
+    lens.caches = setup->caches;
     handshake.lens = lens;
     handshake.mode = Mode::Probe;
 

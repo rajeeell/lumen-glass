@@ -52,6 +52,7 @@ set(lumen_core_sources
   src/core/crash_guard.cpp
   src/core/geometry.cpp
   src/core/glass_look.cpp
+  src/core/lens_plan.cpp
   src/core/options.cpp
   src/core/pe_identity.cpp
   src/core/refraction.cpp
@@ -118,10 +119,13 @@ add_library(lumen-dwm SHARED
 target_include_directories(lumen-dwm PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(lumen-dwm PRIVATE lumen_core_plain)
 add_executable(lumen-dwm-host WIN32
+  src/controller/settings_store.cpp
   src/dwm/host.cpp
-  src/dwm/injector.cpp)
+  src/dwm/injector.cpp
+  src/dwm/lens_setup.cpp
+  src/dwm/symbols.cpp)
 target_include_directories(lumen-dwm-host PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
-target_link_libraries(lumen-dwm-host PRIVATE lumen_core shell32 ole32)
+target_link_libraries(lumen-dwm-host PRIVATE lumen_core shell32 ole32 shcore dbghelp winhttp)
 add_dependencies(lumen-dwm-host lumen-dwm)
 
 set(lumen_executables lumen-glass lumen-dwm-host)
@@ -135,6 +139,7 @@ if(LUMEN_BUILD_TESTS)
     tests/unit/geometry_tests.cpp
     tests/unit/glass_look_tests.cpp
     tests/unit/kernel_sigma_tests.cpp
+    tests/unit/lens_plan_tests.cpp
     tests/unit/options_tests.cpp
     tests/unit/pe_identity_tests.cpp
     tests/unit/refraction_tests.cpp
@@ -182,18 +187,18 @@ if(LUMEN_BUILD_TESTS)
   add_dependencies(lumen_dwm_live lumen-dwm-host)
 
   # The probe: a development tool that counts calls inside DWM (docs/DWM.md).
-  add_executable(lumen_dwm_probe tests/live/dwm_probe.cpp src/dwm/injector.cpp src/dwm/symbols.cpp)
+  add_executable(lumen_dwm_probe tests/live/dwm_probe.cpp src/dwm/injector.cpp src/dwm/lens_setup.cpp src/dwm/symbols.cpp)
   target_link_libraries(lumen_dwm_probe PRIVATE lumen_core shell32 ole32 dbghelp winhttp)
   add_dependencies(lumen_dwm_probe lumen-dwm)
 
   # The lens trial: turns the lens on in DWM and takes screenshots (docs/DWM.md).
-  add_executable(lumen_dwm_lens tests/live/dwm_lens.cpp src/dwm/injector.cpp src/dwm/symbols.cpp)
+  add_executable(lumen_dwm_lens tests/live/dwm_lens.cpp src/dwm/injector.cpp src/dwm/lens_setup.cpp src/dwm/symbols.cpp)
   target_link_libraries(lumen_dwm_lens PRIVATE lumen_core shell32 ole32 dbghelp winhttp pdh)
   add_dependencies(lumen_dwm_lens lumen-dwm)
 
   # Opens the shell's surfaces one by one and records their windows and blur
   # kernels (see docs/SURFACES.md). A development tool, not shipped.
-  add_executable(lumen_dwm_survey tests/live/dwm_survey.cpp src/dwm/injector.cpp src/dwm/symbols.cpp)
+  add_executable(lumen_dwm_survey tests/live/dwm_survey.cpp src/dwm/injector.cpp src/dwm/lens_setup.cpp src/dwm/symbols.cpp)
   target_link_libraries(lumen_dwm_survey PRIVATE lumen_core shell32 ole32 dbghelp winhttp psapi)
   add_dependencies(lumen_dwm_survey lumen-dwm)
 
