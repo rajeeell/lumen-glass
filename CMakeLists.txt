@@ -134,6 +134,7 @@ if(LUMEN_BUILD_TESTS)
     tests/unit/crash_guard_tests.cpp
     tests/unit/geometry_tests.cpp
     tests/unit/glass_look_tests.cpp
+    tests/unit/kernel_sigma_tests.cpp
     tests/unit/options_tests.cpp
     tests/unit/pe_identity_tests.cpp
     tests/unit/refraction_tests.cpp

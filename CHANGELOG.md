@@ -10,6 +10,13 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **The lens works at any blur strength and display scale.** It now stands
+  in for DWM's blur kernels of four to eight rows as well as seven and nine
+  or more, so it fits the taskbar at any `Blur` setting and scale. Kernels
+  are chosen by their strength (the Gaussian's standard deviation, which
+  the module reads from a kernel's first two rows) instead of exact tap
+  values. All 18 lens functions draw exactly like DWM's own when unmarked.
+  See [docs/DWM.md](docs/DWM.md#which-kernels).
 - **Surface survey:** `lumen_dwm_survey` opens each shell surface and
   records its windows and the blur kernels DWM draws for it. Nearly every
   shell surface shares the blur kernel Start uses, so the lens can reach the

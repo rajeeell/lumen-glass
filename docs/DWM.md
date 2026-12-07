@@ -339,18 +339,22 @@ lens into DWM's blur for one run and takes screenshots. It restarts DWM, so
 that DWM links its blur shaders again, and loads the module with two watches:
 
 - **`GetSubgraphShaderLinkingBody`** (the `ICompiledEffect` table, entry 3).
-  Every body that names `SymmetricKernelX7` or `SymmetricKernelMax` gets our
-  library and `LumenKernelX7` or `LumenKernelMax` instead. All kernels of a
-  layout and tap count share one linked shader, so the lens kernels are
-  exactly DWM's blur unless a kernel's own constants turn the lens on.
+  Every body that names `SymmetricKernelX4` to `X8` or `SymmetricKernelMax`
+  gets our library and `LumenKernelX4` to `X8` or `LumenKernelMax` instead.
+  All kernels of a layout and tap count share one linked shader, so the lens
+  kernels are exactly DWM's blur unless a kernel's own constants turn the
+  lens on.
 - **`FillConstantBuffer`** (the `IEffectInstance` table, entry 9). DWM calls
-  it for every kernel it draws, every frame. For kernels whose tap rows are
-  our glass's (`--taps`, up to two kinds), the module writes the lens into
-  rows the kernel does not read. A seven-row kernel's rows have an unused
-  fourth component, which carries the marker and the shape. A `Max` kernel
-  keeps its row count in row 0's fourth component and DWM uploads all 128 of
-  its rows, so the lens goes in rows 126 and 127, and a `Max` kernel of ours
-  may have 9 to 126 rows.
+  it for every kernel it draws, every frame. For kernels of a strength the
+  lens was given (`--sigma`, up to eight ranges; see
+  [Which kernels](#which-kernels)), the module writes the lens into rows the
+  kernel does not read. A kernel of four to eight rows has an unused fourth
+  component in each row; the first four carry the marker and the shape,
+  two values packed into one float where needed. A `Max` kernel keeps its
+  row count in row 0's fourth component and DWM uploads all 128 of its rows,
+  so the lens goes in rows 126 and 127, and a `Max` kernel of ours may have 9
+  to 126 rows. Kernels of one to three rows (blurs under about two texels)
+  have no room for the lens and are left alone.
 
 What it took, on 10.0.26100.9278:
 
@@ -374,10 +378,14 @@ What it took, on 10.0.26100.9278:
   log each call's result and the linker's error text. That is how the
   suffix showed up.
 
-- **The `Max` kernels are DWM's, unmarked.** `SymmetricKernelMax` draws
-  most acrylic on screen, not only ours, so before the swap went live the
-  six lens variants were drawn against DWM's own six with WARP, over 1 to 20
-  taps: the outputs differ by at most 3e-7.
+- **The lens kernels are DWM's, unmarked.** Every blur of the kinds the
+  lens stands in for runs our code, not only our glass's. So all 18 lens
+  functions (X4 to X8 and Max, each plain, `MM` and `CC`) were drawn against
+  DWM's own 18 with WARP, from Gaussian taps as DWM builds them: the
+  outputs are identical, or differ by at most 3e-7 for 20 rows. Marked, each
+  changes the vertical pass only. DWM keeps X1 to X4 in one library and X5
+  to X8 and Max in another; the swap replaces the library too, so that
+  makes no difference.
 
 The result: DWM draws the taskbar's glass with `LumenKernelX7MM`, and Start,
 its side panel and quick settings with `LumenKernelMaxMM` (nine rows). The
@@ -385,6 +393,24 @@ lens bends the backdrop along their edges and rounded corners. Those nine
 rows are Windows' shell acrylic, shared by nearly every shell surface, so
 the same kernel reaches the volume pop-up, Search, Alt+Tab and the others
 (see [SURFACES.md](SURFACES.md)).
+
+### Which kernels
+
+A blur kernel's taps follow from one number: the Gaussian's standard
+deviation σ, in texels of the half-resolution texture. DWM weights texel i
+by exp(−i²/2σ²) out to a reach that grows with σ, halves the middle texel's
+weight, and pairs texels 0 and 1, 2 and 3, and so on, into one row each, at
+the pair's weighted middle. So row 1's offset is 2 + w₃/(w₂ + w₃), which
+gives σ whatever the reach, and row 0's offset checks that the rows are a
+Gaussian's (`SigmaOfRows` in `src/dwm/handshake.h`). The taskbar's kernel
+(7 rows, first row 0.6622 and 0.1189) is σ = 5 exactly: Blur 8 DIPs at 125%
+is 10 pixels, 5 texels.
+
+So the lens is given ranges of σ, not exact taps. The module works out each
+kernel's σ from its rows and marks it if σ falls in a range. That covers any
+Blur setting and any display scale with one rule: the taskbar's σ is
+Blur × scale ÷ 2. The shell's acrylic measured σ = 6.897 and Widgets'
+6.667 at 125%, about 11.0 and 10.7 DIPs.
 
 ### The look
 

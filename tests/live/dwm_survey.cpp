@@ -155,11 +155,13 @@ std::map<HWND, WindowInfo> VisibleWindows() {
 
 // A blur kernel as DWM draws it: rows and first tap row (offset along its
 // axis, weight). A kernel of more than eight rows uploads all 128 and keeps
-// its row count in row 0's fourth component.
+// its row count in row 0's fourth component. Its strength (sigma, see
+// SigmaOfRows) is what the lens is given.
 struct Signature {
     uint32_t rows;
     long long offset; // in ten-thousandths of a texel
     long long weight; // in ten-thousandths
+    long long sigma;  // in thousandths of a texel; 0 if not a Gaussian's
     bool operator<(const Signature& other) const {
         return std::tie(rows, offset, weight) < std::tie(other.rows, other.offset, other.weight);
     }
@@ -171,12 +173,15 @@ std::optional<Signature> SignatureOf(const WatchEntry& entry) {
     if (row0[0] != 0.0f && row0[1] != 0.0f) return std::nullopt;
     uint32_t rows = entry.count;
     if (rows == 128) std::memcpy(&rows, &row0[3], sizeof(rows));
-    return Signature{rows, std::llround((row0[0] + row0[1]) * 10000.0), std::llround(row0[2] * 10000.0)};
+    const float sigma = SigmaOfRows(row0[0] + row0[1], row0[4] + row0[5]);
+    return Signature{rows, std::llround((row0[0] + row0[1]) * 10000.0), std::llround(row0[2] * 10000.0),
+                     std::llround(sigma * 1000.0)};
 }
 
 std::wstring Describe(const Signature& s) {
     wchar_t text[96];
-    std::swprintf(text, std::size(text), L"%u,%.4f,%.4f", s.rows, s.offset / 1e4, s.weight / 1e4);
+    std::swprintf(text, std::size(text), L"%u,%.4f,%.4f sigma %.3f", s.rows, s.offset / 1e4, s.weight / 1e4,
+                  s.sigma / 1e3);
     return text;
 }
 
@@ -304,7 +309,7 @@ int wmain(int argc, wchar_t** argv) {
             }
         }
         for (const auto& [signature, count] : kernels) {
-            std::wprintf(L"      kernel %-28ls drawn %d times\n", Describe(signature).c_str(), count);
+            std::wprintf(L"      kernel %-42ls drawn %d times\n", Describe(signature).c_str(), count);
             seen[signature][surface.name] += count;
         }
         std::wstring strengths;
@@ -316,7 +321,7 @@ int wmain(int argc, wchar_t** argv) {
     for (const auto& [signature, where] : seen) {
         std::wstring list;
         for (const auto& [name, count] : where) list += (list.empty() ? L"" : L", ") + name;
-        std::wprintf(L"  %-28ls %ls\n", Describe(signature).c_str(), list.c_str());
+        std::wprintf(L"  %-42ls %ls\n", Describe(signature).c_str(), list.c_str());
     }
 
     handshake.mode = Mode::Unprobe;

@@ -328,17 +328,18 @@ A development tool too: it puts the lens kernel into DWM's blur for one run
 then from an elevated PowerShell:
 
 ```powershell
-build\Release\lumen_dwm_lens.exe --symbols <folder> --taps 7,0.6622,0.1189 --taps 9,0.6643,0.0871
-build\Release\lumen_dwm_lens.exe --symbols <folder> --taps 7,0.6622,0.1189 --taps 9,0.6643,0.0871 --band 30 --bend 24 --dispersion 0.5
-build\Release\lumen_dwm_lens.exe --symbols <folder> --taps 7,0.6622,0.1189 --taps 9,0.6643,0.0871 --debug 1
+build\Release\lumen_dwm_lens.exe --symbols <folder> --sigma 5 --sigma 6.5,7.1
+build\Release\lumen_dwm_lens.exe --symbols <folder> --sigma 5 --sigma 6.5,7.1 --band 30 --bend 24 --dispersion 0.5
+build\Release\lumen_dwm_lens.exe --symbols <folder> --sigma 5 --sigma 6.5,7.1 --debug 1
 ```
 
-`--taps` names one of our glass's blur kernels by its rows and first tap
-row, as `lumen_dwm_probe --watch` or `lumen_dwm_survey` prints it; give it
-up to four times. Seven rows
-is the taskbar's glass. Nine rows is Windows' shell acrylic, which Start,
-the flyouts and most other shell surfaces share (see
-[SURFACES.md](SURFACES.md)). `--band`, `--bend`,
+`--sigma` names blur kernels for the lens by their strength: the
+Gaussian's standard deviation in texels, as `lumen_dwm_survey` prints it,
+as one value (give or take 1%) or a range such as `6.5,7.1`. Give it up to
+eight times (see [DWM.md](DWM.md#which-kernels)). At 125% scale, 5 is the
+taskbar's glass at Blur 8. 6.5 to 7.1 covers Windows' shell acrylic (6.897),
+which Start, the flyouts and most other shell surfaces share, and Widgets
+(6.667) (see [SURFACES.md](SURFACES.md)). `--band`, `--bend`,
 `--radius` and `--inset` shape the lens, in texels (a texel is two pixels:
 DWM blurs at half resolution), and `--dispersion` (0 to 0.99, 0.3 if not
 given) how far apart red and blue bend. `--debug 1` draws the mapping
@@ -348,9 +349,8 @@ Start and quick settings, restarts DWM with the lens on, and screenshots them
 again (`lens-*.bmp`, next to the tool). `--all` adds the surfaces the survey
 covers (see below): the notification center, Search, the volume pop-up, the
 Win+X menu, a jump list, window previews, Alt+Tab, Task View and Widgets.
-To bend Widgets too, also pass `--taps 9,0.6642,0.0899`, its own kernel.
-The first volume shot of a session can miss the pop-up. It passes when DWM draws each of our
-kernels with the lens in its constants. It also logs every call DWM makes to
+The first volume shot of a session can miss the pop-up. It passes when DWM draws kernels of each
+range with the lens in their constants. It also logs every call DWM makes to
 the HLSL linker, with the linker's error text, and restarts DWM at the end.
 
 Without `--debug`, it also measures the lens's cost: for ten seconds before
@@ -381,8 +381,8 @@ one step and back down. For each surface, the tool prints:
 
 - each new window, with its class, its process, and whether that process
   loads XAML or WebView2;
-- each blur kernel drawn, by rows and first tap row, in the form `--taps`
-  takes.
+- each blur kernel drawn, by rows and first tap row, and its strength
+  (σ), in the form `--sigma` takes.
 
 It ends with a table of kernels by surface, then restarts DWM. Run it with
 Lumen Glass running and again without it, to tell its kernels from Windows'
