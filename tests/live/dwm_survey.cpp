@@ -50,15 +50,6 @@ void Check(bool ok, const std::wstring& what) {
     if (!ok) ++g_failures;
 }
 
-// Holds keys down, or lets them go, without the other half of Key.
-void Hold(WORD key, bool down) {
-    INPUT input{};
-    input.type = INPUT_KEYBOARD;
-    input.ki.wVk = key;
-    input.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
-    SendInput(1, &input, sizeof(input));
-}
-
 // A small window of the survey's own, for a classic (Win32) context menu.
 constexpr UINT kShowMenu = WM_APP + 1;
 constexpr UINT kCloseMenu = WM_APP + 2;

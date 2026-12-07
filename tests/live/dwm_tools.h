@@ -92,6 +92,15 @@ inline void Key(std::initializer_list<WORD> keys) {
     SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
 }
 
+// Holds a key down, or lets it go: half of Key, for a key held across steps.
+inline void Hold(WORD key, bool down) {
+    INPUT input{};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wVk = key;
+    input.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+    SendInput(1, &input, sizeof(input));
+}
+
 inline HWND FindController() { return FindWindowW(L"LumenGlass.Controller", nullptr); }
 
 // The watch log, summarised by phase: identical calls are counted together.
