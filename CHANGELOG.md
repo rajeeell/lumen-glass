@@ -10,6 +10,18 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **The DWM host turns the lens on from the settings.**
+  `lumen-dwm-host --settings <file>` plans the lens from `Refraction`,
+  `Blur`, the surfaces that are on and each display's scale, finds its
+  place in this build of DWM from Microsoft's symbols (downloaded once per
+  build), and hands it to the module. `--reload` reads the settings again;
+  off pauses the lens, so it draws DWM's own blur; stopping the host pauses
+  it too. DWM takes the lens only into effects it builds while the lens is
+  in, so turning it on in a DWM that ran before restarts DWM once (the
+  screen goes dark for about a second), and the host now loads the module
+  into a new DWM as it starts. `Refraction` now defaults to 24 DIPs and `0`
+  turns the bending off; existing settings files keep their value. See
+  [docs/DWM.md](docs/DWM.md#turning-the-lens-on).
 - **The lens works at any blur strength and display scale.** It now stands
   in for DWM's blur kernels of four to eight rows as well as seven and nine
   or more, so it fits the taskbar at any `Blur` setting and scale. Kernels

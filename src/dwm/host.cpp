@@ -8,23 +8,42 @@
 // counts crashes, and loads the module again into the new DWM unless the
 // crash guard says stop.
 //
-//   lumen-dwm-host           load the module and keep it loaded
-//   lumen-dwm-host --once    load it, then exit
-//   lumen-dwm-host --stop    ask a running host to stop (needs no elevation)
+//   lumen-dwm-host [--settings <file>]          load the module and keep it loaded
+//   lumen-dwm-host --once [--settings <file>]   load it, then exit
+//   lumen-dwm-host --stop     ask a running host to stop (needs no elevation)
+//   lumen-dwm-host --reload   ask it to read the settings again (needs no elevation)
+//
+// With --settings, the host also turns the lens on or off as that settings
+// file says. It reads the file and the displays' scales, finds the lens's
+// place in this build of dwmcore.dll from Microsoft's symbols (downloaded
+// once per build into %ProgramData%\LumenGlass\symbols) and hands the module
+// the plan. DWM takes the lens only into effects it builds while the lens is
+// in, so the first time the lens is to bend in a DWM that ran before, the
+// host restarts DWM (the screen goes dark for a moment) and catches the new
+// one as it starts. Off pauses the lens, which then draws DWM's own blur; so
+// does stopping the host. Without --settings, it only loads the module.
 //
 // It writes what it does to %ProgramData%\LumenGlass\dwm-host.log.
 
 #include <windows.h>
 #include <sddl.h>
 #include <shellapi.h>
+#include <shellscalingapi.h>
 
+#include <algorithm>
+#include <cstring>
 #include <cwchar>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "controller/settings_store.h"
 #include "core/crash_guard.h"
+#include "core/lens_plan.h"
+#include "core/settings.h"
 #include "core/text.h"
 #include "dwm/injector.h"
+#include "dwm/lens_setup.h"
 #include "version.h"
 #include "win/system_info.h"
 #include "win/unique_handle.h"
@@ -35,10 +54,15 @@ namespace {
 
 constexpr wchar_t kInstanceName[] = L"Local\\LumenGlassDwmHost";
 constexpr wchar_t kStopEventName[] = L"Local\\LumenGlassDwmHostStop";
+constexpr wchar_t kReloadEventName[] = L"Local\\LumenGlassDwmHostReload";
 constexpr wchar_t kGuardSection[] = L"DWM";
 constexpr LONGLONG kMaxLogBytes = 256 * 1024;
 constexpr DWORD kDwmWaitMs = 60'000;    // for a new dwm.exe to appear and load its DLLs
-constexpr DWORD kSettleMs = 2'000;      // for a new DWM to finish starting
+constexpr DWORD kPollMs = 500;          // how often to look for dwm.exe
+constexpr DWORD kCatchPollMs = 10;      // and when one has just ended, to catch the next as it starts
+constexpr ULONGLONG kRestartGapMs = 5 * 60'000; // the least time between two restarts of DWM for the lens
+// The exit code DWM gets when the host restarts it: not a crash.
+constexpr UINT kRestartExitCode = 0x4C470001;
 
 // Exit codes, also documented in docs/DWM.md.
 enum Exit : int {
@@ -121,23 +145,25 @@ std::wstring OwnFolder() {
 }
 
 // Waits until this session's dwm.exe runs with udwm.dll and dwmcore.dll
-// loaded. Returns its id, or 0 when stopped or after kDwmWaitMs.
-DWORD WaitForDwm(HANDLE stop) {
+// loaded, looking every `pollMs`. Returns its id, or 0 when stopped or after
+// kDwmWaitMs.
+DWORD WaitForDwm(HANDLE stop, DWORD pollMs) {
     const ULONGLONG deadline = GetTickCount64() + kDwmWaitMs;
     while (GetTickCount64() < deadline) {
         const DWORD pid = FindDwm();
         bool ready = pid != 0;
         for (const wchar_t* name : kExpectedModuleNames) ready = ready && FindRemoteModule(pid, name) != 0;
         if (ready) return pid;
-        if (stop && WaitForSingleObject(stop, 500) == WAIT_OBJECT_0) return 0;
-        if (!stop) Sleep(500);
+        if (stop && WaitForSingleObject(stop, pollMs) == WAIT_OBJECT_0) return 0;
+        if (!stop) Sleep(pollMs);
     }
     return 0;
 }
 
-// The stop event: anyone signed in at this PC may set it, so the controller
-// can stop the host without elevation.
-UniqueHandle CreateStopEvent() {
+// The stop and reload events: anyone signed in at this PC may set them, so
+// the controller can stop the host, or have it read the settings again,
+// without elevation.
+UniqueHandle CreateSharedEvent(const wchar_t* name, bool manualReset) {
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     // SYSTEM and Administrators: all; interactive users: set and wait (0x100002).
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -145,18 +171,106 @@ UniqueHandle CreateStopEvent() {
         return {};
     }
     SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
-    UniqueHandle event(CreateEventW(&attributes, TRUE, FALSE, kStopEventName));
+    UniqueHandle event(CreateEventW(&attributes, manualReset, FALSE, name));
     LocalFree(descriptor);
     return event;
 }
 
-int Stop() {
-    UniqueHandle event(OpenEventW(EVENT_MODIFY_STATE, FALSE, kStopEventName));
+int Signal(const wchar_t* name) {
+    UniqueHandle event(OpenEventW(EVENT_MODIFY_STATE, FALSE, name));
     if (!event) return kExitError; // no host running
     return SetEvent(event.Get()) ? kExitOk : kExitError;
 }
 
-int Run(bool once) {
+// Each display's scale (1.0 at 96 DPI), the primary display's first.
+std::vector<float> DisplayScales() {
+    std::vector<float> scales;
+    EnumDisplayMonitors(
+        nullptr, nullptr,
+        [](HMONITOR monitor, HDC, RECT*, LPARAM data) -> BOOL {
+            auto& list = *reinterpret_cast<std::vector<float>*>(data);
+            UINT dpiX = 0;
+            UINT dpiY = 0;
+            if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) || dpiX == 0) return TRUE;
+            const float scale = static_cast<float>(dpiX) / 96.0f;
+            MONITORINFO info{sizeof(info)};
+            const bool primary = GetMonitorInfoW(monitor, &info) && (info.dwFlags & MONITORINFOF_PRIMARY);
+            list.insert(primary ? list.begin() : list.end(), scale);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&scales));
+    return scales;
+}
+
+// The lens: what the settings file asks for, and where it goes in DWM.
+class LensControl {
+  public:
+    explicit LensControl(std::wstring settingsPath) : settingsPath_(std::move(settingsPath)) {}
+
+    bool Wanted() const { return !settingsPath_.empty(); }
+
+    // Reads the settings and the displays again and makes `handshake` say
+    // what the module should do now. Returns false if that is what it said
+    // before.
+    bool Update(Handshake& handshake) {
+        if (!Wanted()) return false;
+        std::wstring text;
+        if (!ReadTextFile(settingsPath_, text)) Log(L"cannot read " + settingsPath_ + L": the default settings apply");
+        const LensPlan plan = PlanLens(SettingsFromIni(IniDocument::Parse(text)), DisplayScales());
+        if (!plan.ranges.empty() && !setup_) {
+            std::wstring error;
+            setup_ = PrepareLens(g_folder + L"\\symbols", error);
+            if (!setup_) Log(L"the lens stays off: " + error);
+        }
+        const Handshake before = handshake;
+        if (setup_) {
+            ApplyLens(handshake, *setup_, plan);
+        } else {
+            RemoveLens(handshake);
+        }
+        LogPlan(handshake);
+        return std::memcmp(&before, &handshake, sizeof(handshake)) != 0;
+    }
+
+  private:
+    static void LogPlan(const Handshake& handshake) {
+        const Lens& lens = handshake.lens;
+        if (handshake.mode != Mode::Probe) {
+            Log(L"lens: off");
+            return;
+        }
+        if (!LensBends(handshake)) {
+            Log(L"lens: paused (in DWM, bending nothing)");
+            return;
+        }
+        std::wstring ranges;
+        for (const LensKernel& kernel : lens.kernels) {
+            if (kernel.to <= 0.0f) continue;
+            wchar_t range[48]{};
+            swprintf_s(range, L"%ls%.3f to %.3f", ranges.empty() ? L"" : L", ", kernel.from, kernel.to);
+            ranges += range;
+        }
+        wchar_t shape[96]{};
+        swprintf_s(shape, L"; band %.1f, bend %.1f, radius %.1f texels, dispersion %.2f", lens.band, lens.bend,
+                   lens.radius, lens.dispersion);
+        Log(L"lens: on, for blurs of sigma " + ranges + shape);
+    }
+
+    std::wstring settingsPath_;
+    std::optional<LensSetup> setup_;
+};
+
+// Stops the lens bending in the module in `pid`, when the host ends. The
+// lens is paused, not taken out: DWM keeps the lens kernels it was given, and
+// the module clears its marks from their constants as DWM draws them, so
+// they draw DWM's own blur. They go when DWM restarts.
+void PauseLens(DWORD pid, const std::wstring& module, Handshake handshake) {
+    if (!LensBends(handshake) || !pid || !FindRemoteModule(pid, module)) return;
+    for (LensKernel& kernel : handshake.lens.kernels) kernel = {};
+    Log(L"lens paused: " + Describe(LoadAndStart(pid, module, handshake)));
+}
+
+int Run(bool once, const std::wstring& settingsPath) {
     if (!IsElevated()) return kExitNotElevated;
     UniqueHandle instance(CreateMutexW(nullptr, FALSE, kInstanceName));
     if (!instance || GetLastError() == ERROR_ALREADY_EXISTS) return kExitAlreadyRunning;
@@ -193,52 +307,113 @@ int Run(bool once) {
         return kExitError;
     }
 
-    UniqueHandle stop = once ? UniqueHandle() : CreateStopEvent();
+    UniqueHandle stop = once ? UniqueHandle() : CreateSharedEvent(kStopEventName, true);
     if (!once && !stop) {
         Log(L"cannot create the stop event");
         return kExitError;
     }
+    LensControl lens(settingsPath);
+    UniqueHandle reload = once || !lens.Wanted() ? UniqueHandle() : CreateSharedEvent(kReloadEventName, false);
+    if (!once && lens.Wanted() && !reload) {
+        Log(L"cannot create the reload event");
+        return kExitError;
+    }
 
+    // The lens reaches only the effects DWM builds while its kernels are in:
+    // DWM keeps the kernel it was given when it built an effect. So when the
+    // lens is to bend in a DWM that ran before the module was in, the host
+    // restarts DWM, once, and puts the module into the new one as it starts.
+    bool caught = false;          // this DWM was caught as it started
+    ULONGLONG lastRestart = 0;    // when the host last restarted DWM, if it did
     for (;;) {
-        const DWORD pid = WaitForDwm(stop.Get());
+        // A DWM that has just ended is replaced within a second or two: look
+        // for the new one often, to be in before it builds its effects.
+        const DWORD pid = WaitForDwm(stop.Get(), caught ? kCatchPollMs : kPollMs);
         if (!pid) {
             if (stop && WaitForSingleObject(stop.Get(), 0) == WAIT_OBJECT_0) break;
             Log(L"dwm.exe did not start");
             return kExitError;
         }
         // Opened first, so its end is seen even if it ends during the load.
-        UniqueHandle dwm(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+        UniqueHandle dwm(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, pid));
+        bool restarting = false;
+        const auto restart = [&](const wchar_t* why) {
+            if (!dwm || (lastRestart && GetTickCount64() - lastRestart < kRestartGapMs)) return false;
+            Log(std::wstring(L"restarting DWM, ") + why);
+            lastRestart = GetTickCount64();
+            restarting = TerminateProcess(dwm.Get(), kRestartExitCode) != FALSE;
+            if (!restarting) Log(L"cannot restart DWM (error " + std::to_wstring(GetLastError()) + L")");
+            return restarting;
+        };
+
+        // The displays may have changed with DWM.
+        lens.Update(handshake);
         const LoadOutcome outcome = LoadAndStart(pid, module, handshake);
         Log(L"dwm.exe " + std::to_wstring(pid) + L": " + Describe(outcome));
-        if (!outcome.Ok()) {
+        // A module of an earlier version, paused in this DWM, still watches
+        // what this one would: a new DWM has none.
+        const bool startAgain = !once && !caught && outcome.failed == LoadStep::None &&
+                                outcome.start == static_cast<uint32_t>(StartResult::BadWatch) &&
+                                restart(L"because what it holds of an earlier module is in the way");
+        if (!outcome.Ok() && !startAgain) {
             return outcome.start == static_cast<uint32_t>(StartResult::WrongBuild) ? kExitWrongBuild : kExitError;
         }
         if (once) return kExitOk;
         if (!dwm) {
             Log(L"cannot watch dwm.exe (error " + std::to_wstring(GetLastError()) + L")");
+            PauseLens(pid, module, handshake);
             return kExitError;
         }
+        // Whether the lens kernels have been in since this DWM started.
+        bool inFromStart = caught && handshake.mode == Mode::Probe;
+        const auto restartIfNeeded = [&] {
+            if (restarting || !LensBends(handshake) || inFromStart) return;
+            if (!restart(L"so that the lens reaches what it already draws")) {
+                Log(L"the lens shows on what DWM draws anew; DWM was restarted only a moment ago");
+            }
+        };
+        restartIfNeeded();
 
-        const HANDLE waits[] = {stop.Get(), dwm.Get()};
-        if (WaitForMultipleObjects(2, waits, FALSE, INFINITE) == WAIT_OBJECT_0) break;
+        // Until DWM ends or the host is told to stop, read the settings again
+        // when asked to.
+        const HANDLE waits[] = {stop.Get(), dwm.Get(), reload.Get()};
+        DWORD woke = 0;
+        while ((woke = WaitForMultipleObjects(reload ? 3 : 2, waits, FALSE, INFINITE)) == WAIT_OBJECT_0 + 2) {
+            if (!lens.Update(handshake)) continue;
+            Log(L"dwm.exe " + std::to_wstring(pid) + L": " + Describe(LoadAndStart(pid, module, handshake)));
+            if (handshake.mode != Mode::Probe) inFromStart = false;
+            restartIfNeeded();
+        }
+        if (woke == WAIT_OBJECT_0) {
+            PauseLens(pid, module, handshake);
+            break;
+        }
+        if (woke != WAIT_OBJECT_0 + 1) {
+            Log(L"cannot wait (error " + std::to_wstring(GetLastError()) + L")");
+            PauseLens(pid, module, handshake);
+            return kExitError;
+        }
         DWORD exitCode = 0;
         GetExitCodeProcess(dwm.Get(), &exitCode);
-        const ExitVerdict verdict = RecordHostExit(guard, exitCode, NowSeconds(), build, LUMEN_VERSION_WSTRING);
         wchar_t code[16]{};
         swprintf_s(code, L"0x%08X", exitCode);
-        if (verdict == ExitVerdict::Ignored) {
-            Log(std::wstring(L"dwm.exe ended (") + code + L"), not a crash");
+        if (restarting && exitCode == kRestartExitCode) {
+            Log(L"dwm.exe ended: restarted by the host");
         } else {
-            SaveGuard(guard);
-            Log(std::wstring(L"dwm.exe crashed (") + code + L"), crash " + std::to_wstring(guard.crashes) +
-                L" within 15 minutes");
+            const ExitVerdict verdict = RecordHostExit(guard, exitCode, NowSeconds(), build, LUMEN_VERSION_WSTRING);
+            if (verdict == ExitVerdict::Ignored) {
+                Log(std::wstring(L"dwm.exe ended (") + code + L"), not a crash");
+            } else {
+                SaveGuard(guard);
+                Log(std::wstring(L"dwm.exe crashed (") + code + L"), crash " + std::to_wstring(guard.crashes) +
+                    L" within 15 minutes");
+            }
+            if (verdict == ExitVerdict::TurnedOff) {
+                Log(L"two DWM crashes close together: the renderer is turned off");
+                return kExitGuardOff;
+            }
         }
-        if (verdict == ExitVerdict::TurnedOff) {
-            Log(L"two DWM crashes close together: the renderer is turned off");
-            return kExitGuardOff;
-        }
-        // Give the new DWM time to start before loading into it.
-        if (WaitForSingleObject(stop.Get(), kSettleMs) == WAIT_OBJECT_0) break;
+        caught = true;
     }
     Log(L"host stopped");
     return kExitOk;
@@ -249,14 +424,27 @@ int Run(bool once) {
 } // namespace lumen::dwm
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    // Displays' real scales, not 1.0 for all.
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) return lumen::dwm::kExitUsage;
-    const std::wstring option = argc > 1 ? argv[1] : L"";
+    const std::vector<std::wstring> args(argv + 1, argv + argc);
     LocalFree(argv);
-    if (argc > 2) return lumen::dwm::kExitUsage;
-    if (option.empty()) return lumen::dwm::Run(false);
-    if (option == L"--once") return lumen::dwm::Run(true);
-    if (option == L"--stop") return lumen::dwm::Stop();
-    return lumen::dwm::kExitUsage;
+
+    if (args.size() == 1 && args[0] == L"--stop") return lumen::dwm::Signal(lumen::dwm::kStopEventName);
+    if (args.size() == 1 && args[0] == L"--reload") return lumen::dwm::Signal(lumen::dwm::kReloadEventName);
+    bool once = false;
+    std::wstring settings;
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == L"--once" && !once) {
+            once = true;
+        } else if (args[i] == L"--settings" && settings.empty() && i + 1 < args.size() && !args[i + 1].empty()) {
+            settings = lumen::AbsolutePath(args[++i]);
+            if (settings.empty()) return lumen::dwm::kExitUsage;
+        } else {
+            return lumen::dwm::kExitUsage;
+        }
+    }
+    return lumen::dwm::Run(once, settings);
 }

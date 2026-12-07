@@ -112,7 +112,9 @@ backdrop to be sampled at shifted positions. Composition inside Explorer
 cannot do that: a backdrop brush refuses transforms ("backdrop brushes cannot
 be transformed"), and a scaled or captured copy of the backdrop draws
 nothing. Refraction will need a renderer inside DWM itself, which is planned
-(see the [roadmap](ROADMAP.md)). Until then `Refraction` is read but not used.
+(see the [roadmap](ROADMAP.md) and [DWM.md](DWM.md)). The DWM host reads
+`Refraction` and turns the lens on; until the controller starts the host,
+the setting has no effect on its own.
 
 ### Restoring
 

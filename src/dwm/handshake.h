@@ -16,7 +16,7 @@
 namespace lumen::dwm {
 
 inline constexpr uint32_t kHandshakeMagic = 0x57444C4C; // "LLDW"
-inline constexpr uint32_t kHandshakeVersion = 7;
+inline constexpr uint32_t kHandshakeVersion = 8;
 inline constexpr char kStartExport[] = "LumenDwmStart";
 inline constexpr char kProbeExport[] = "LumenDwmProbe";
 inline constexpr char kWatchExport[] = "LumenDwmWatch";
@@ -72,7 +72,8 @@ struct Watch {
 // from `from` to `to`. The module reads it from a kernel's first two tap
 // rows (see SigmaOfRows). Only kernels of four to eight rows (DWM's
 // SymmetricKernelX4 to X8) or nine to 126 (SymmetricKernelMax) carry the
-// lens; to 0 is no range.
+// lens; to 0 is no range. With no range at all the lens is paused: its
+// kernels still stand in for DWM's, and draw DWM's blur.
 struct LensKernel {
     float from = 0;
     float to = 0;
@@ -192,8 +193,8 @@ struct WatchLog {
     uint32_t retired; // KernelLens: linked shaders retired from the lens kernels' caches, plus kCacheRetired once done
     // Why the last Probe refused its watches (0: it did not): 1 unknown kind,
     // 2 a kind twice, 3 two kinds on one entry, 4 an entry not as the host
-    // said, 5 an entry in a probed table, 6 no cache table, 7 no range of
-    // strengths for the lens, or one that is not a range, 8 the cache table not in
+    // said, 5 an entry in a probed table, 6 no cache table, 7 a range of
+    // strengths for the lens that is not one, 8 the cache table not in
     // writable data (bits 8 to 19: its protection, 20 to 27: its type's high
     // bits).
     uint32_t refused;

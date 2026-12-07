@@ -176,7 +176,9 @@ two). Repeated crashes are worse. So:
    [The lens, as built](#the-lens-as-built). The lens is drawn on the
    taskbar, Start, the flyouts and the rest of the shell's acrylic (see
    [SURFACES.md](SURFACES.md#on-screen)), with dispersion, and its cost is
-   measured. Next: the controller loads the lens.
+   measured. The host turns the lens on from the settings (see
+   [Turning the lens on](#turning-the-lens-on)). Next: the controller starts
+   the host and applies the taskbar's glass again when the lens changes.
 3. **Refraction.** The pass: lens, dispersion and specular, with a
    `Refraction` setting for strength. The controller starts the host: the
    UAC prompt and the scheduled task. Pixel tests on the taskbar, Start and
@@ -199,10 +201,17 @@ Each stage is its own pull request with its own live tests.
 The host:
 
 ```
-lumen-dwm-host           load the module and keep it loaded
-lumen-dwm-host --once    load it, then exit
-lumen-dwm-host --stop    ask a running host to stop (needs no elevation)
+lumen-dwm-host [--settings <file>]          load the module and keep it loaded
+lumen-dwm-host --once [--settings <file>]   load it, then exit
+lumen-dwm-host --stop     ask a running host to stop (needs no elevation)
+lumen-dwm-host --reload   ask it to read the settings again (needs no elevation)
 ```
+
+With `--settings`, the host also turns the lens on as that settings file
+says, and reads it again on `--reload` (see
+[Turning the lens on](#turning-the-lens-on)). The file is the user's own
+`settings.ini`; the elevated host only parses it, and every value is held to
+its range.
 
 1. Makes `%ProgramData%\LumenGlass`, or takes it over: owner Administrators;
    SYSTEM and Administrators may change it; everyone may read it; nothing
@@ -222,8 +231,9 @@ lumen-dwm-host --stop    ask a running host to stop (needs no elevation)
 5. Waits for DWM to end, then records the exit in the crash guard
    (`dwm-safety.ini`, section `[DWM]`, the same rules as Explorer's: two
    crashes within 15 minutes turn it off until Windows or Lumen Glass is
-   updated or the file is deleted). After 2 seconds it loads the module into
-   the new DWM.
+   updated or the file is deleted). It looks for the new DWM every 10 ms and
+   loads the module into it as it starts, before DWM builds its effects.
+   A restart the host made itself for the lens is not counted.
 
 It logs to `dwm-host.log` in the same folder, at most 256 KB plus one older
 file.
@@ -231,7 +241,7 @@ file.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Stopped, or `--once` succeeded |
-| 1 | Error (see the log); also `--stop` when no host runs |
+| 1 | Error (see the log); also `--stop` or `--reload` when no host runs |
 | 2 | Bad arguments |
 | 3 | The crash guard has turned the renderer off |
 | 4 | DWM's DLLs are not the builds on disk: nothing done |
@@ -345,7 +355,8 @@ that DWM links its blur shaders again, and loads the module with two watches:
   kernels are exactly DWM's blur unless a kernel's own constants turn the
   lens on.
 - **`FillConstantBuffer`** (the `IEffectInstance` table, entry 9). DWM calls
-  it for every kernel it draws, every frame. For kernels of a strength the
+  it when a kernel's constants change (see
+  [Turning the lens on](#turning-the-lens-on)). For kernels of a strength the
   lens was given (`--sigma`, up to eight ranges; see
   [Which kernels](#which-kernels)), the module writes the lens into rows the
   kernel does not read. A kernel of four to eight rows has an unused fourth
@@ -411,6 +422,57 @@ kernel's σ from its rows and marks it if σ falls in a range. That covers any
 Blur setting and any display scale with one rule: the taskbar's σ is
 Blur × scale ÷ 2. The shell's acrylic measured σ = 6.897 and Widgets'
 6.667 at 125%, about 11.0 and 10.7 DIPs.
+
+### Turning the lens on
+
+`lumen-dwm-host --settings <file>` turns the lens on as the settings say
+(`src/core/lens_plan.*`, `src/dwm/lens_setup.*`). From `Refraction`, `Blur`,
+the surfaces that are on and each display's scale it makes the plan: a σ
+range for the taskbar on each display (Blur × scale ÷ 2, 2% each way), one
+for the shell's acrylic and Widgets (10.4 to 11.4 DIPs), and the shape from
+the primary display's scale: the bend is `Refraction` in texels, the band
+1.5 times that, the corners 8 DIPs round, dispersion 0.3. `Refraction=0`, the
+master switch off, or no surface the lens reaches means no bending. It finds
+the two watched entries and the shader caches in this build of
+`dwmcore.dll` from its symbols, which it downloads from Microsoft's symbol
+server once per build into `%ProgramData%\LumenGlass\symbols`. Only the
+PDB's name and identity are sent.
+
+What the live runs showed about DWM:
+
+- **DWM keeps the kernel it was given.** It asks for an effect's kernel
+  body once, when it builds the effect, and keeps it. Retiring the linked
+  shaders makes DWM link them again, but from the bodies it kept: DWM's own
+  kernels. So the lens reaches only effects DWM builds while the module is
+  in, and the taskbar and Start are built long before. When the lens is to
+  bend in a DWM that ran before the module was in, the host restarts DWM
+  (the screen goes dark for about a second) and puts the module into the
+  new one as it starts, looking for it every 10 ms. Every effect is then
+  built with the lens kernels. DWM is restarted at most once in 5 minutes,
+  and the crash guard does not count it.
+- **DWM keeps the constants it filled.** It calls `FillConstantBuffer`
+  when an effect's constants change, not every frame, and fills only the
+  rows the kernel uses. Start's effects change each time it opens; the
+  taskbar's only when its glass is applied again. So the module also clears
+  its mark from every kernel that is not ours whenever DWM fills one: a mark
+  left in a `Max` kernel's rows 126 and 127 would otherwise stay for good.
+  A change to the lens reaches each surface when DWM next fills its
+  constants: Start and the flyouts at once, the taskbar when its glass is
+  applied again (the controller will do that when it starts the host).
+- **Off pauses the lens.** With no σ range the lens kernels stay in and
+  bend nothing, so they draw DWM's own blur, and bending again needs no
+  restart. Stopping the host pauses it the same way; the lens kernels go
+  when DWM next restarts.
+- **Changing the lens in place.** A new handshake replaces the lens while
+  its hooks are in: the module checks a watched entry by the original it
+  holds.
+
+On 10.0.26300.10075 at 125%, the host turned the lens on (one restart) and
+Start bent as it did in the trial. Paused, and after the host stopped,
+Start's pixels matched the unbent frame exactly (unmarked lens kernels draw
+like DWM's own; see [Which kernels](#which-kernels)), and on again matched
+the first time exactly. The taskbar kept the lens while paused, as above:
+the test did not apply its glass again.
 
 ### The look
 
