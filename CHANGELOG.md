@@ -10,6 +10,9 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **Tint and edge light on jump lists.** Right-click a taskbar button: the
+  jump list now takes the glass's tint and edge light, like the menus. It
+  follows the quick settings and notifications switch.
 - **A settings window.** Click the tray icon (or choose **Settings**, or run
   `lumen-glass.exe` again) to open it: switches for the master switch and
   each part of the shell, sliders for blur, tint, edge light and refraction,

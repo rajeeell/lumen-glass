@@ -198,6 +198,8 @@ std::string DescribeElement(const winrt::Windows::Foundation::IInspectable& obje
                 out += text;
             }
             if (element.Visibility() != wux::Visibility::Visible) out += " collapsed";
+            // A composition visual of its own: ours (the glass) or Windows'.
+            if (wux::Hosting::ElementCompositionPreview::GetElementChildVisual(element)) out += " child-visual";
             if (const auto fe = element.try_as<wux::FrameworkElement>()) {
                 std::snprintf(text, sizeof(text), " size=%gx%g", fe.ActualWidth(), fe.ActualHeight());
                 out += text;

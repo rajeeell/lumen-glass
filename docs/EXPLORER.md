@@ -9,7 +9,7 @@ draws each one:
 | Taskbar | `explorer.exe` |
 | Start | `StartMenuExperienceHost.exe` |
 | Quick settings (Win+A) | `ShellHost.exe` |
-| Notification center and calendar (Win+N), pop-up notifications | `ShellExperienceHost.exe` |
+| Notification center and calendar (Win+N), pop-up notifications, jump lists | `ShellExperienceHost.exe` |
 
 This page explains how it gets there, what it changes, and how it stays safe.
 Start and the flyouts have their own sections,
@@ -244,6 +244,16 @@ away or the glass cannot be shown.
 
 A background with no children (pop-up notifications' `Border`) gets the glass
 directly, as in Start.
+
+### Jump lists
+
+The taskbar's jump lists (right-click a taskbar button) are drawn by the same
+process, under `JumpViewUI.TaskbarJumpListFrame`. Their background is
+`Border JumpListRestyledAcrylic`, a rounded acrylic with no child: the list
+of items sits beside it in the same `Grid`, above it. Like Alt+Tab and the
+menus, a jump list keeps its acrylic, which takes the glass's tint, and gets
+the edge light; the light goes on the `Border` itself, so it is drawn under
+the items. Jump lists follow the `Flyouts` setting.
 
 Quick settings builds its elements the first time it is opened after its
 host starts, so before that there is nothing to change; the glass appears
