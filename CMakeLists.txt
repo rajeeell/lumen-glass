@@ -52,6 +52,7 @@ set(lumen_core_sources
   src/core/crash_guard.cpp
   src/core/geometry.cpp
   src/core/glass_look.cpp
+  src/core/host_task.cpp
   src/core/lens_plan.cpp
   src/core/options.cpp
   src/core/pe_identity.cpp
@@ -79,10 +80,12 @@ add_executable(lumen-glass WIN32
   src/controller/settings_store.cpp
   src/controller/startup_entry.cpp
   src/controller/tray_icon.cpp
+  src/controller/dwm_host_link.cpp
+  src/win/scheduled_task.cpp
   res/lumen-glass.rc
   res/lumen-glass.manifest)
 target_include_directories(lumen-glass PRIVATE res ${CMAKE_CURRENT_BINARY_DIR}/generated)
-target_link_libraries(lumen-glass PRIVATE lumen_core comctl32 ole32 shell32)
+target_link_libraries(lumen-glass PRIVATE lumen_core comctl32 ole32 oleaut32 shell32 taskschd)
 
 # The Explorer module, loaded into explorer.exe to make the taskbar see-through.
 # It uses C++/WinRT, which ships with the Windows SDK.
@@ -123,9 +126,10 @@ add_executable(lumen-dwm-host WIN32
   src/dwm/host.cpp
   src/dwm/injector.cpp
   src/dwm/lens_setup.cpp
-  src/dwm/symbols.cpp)
+  src/dwm/symbols.cpp
+  src/win/scheduled_task.cpp)
 target_include_directories(lumen-dwm-host PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
-target_link_libraries(lumen-dwm-host PRIVATE lumen_core shell32 ole32 shcore dbghelp winhttp)
+target_link_libraries(lumen-dwm-host PRIVATE lumen_core shell32 ole32 oleaut32 shcore dbghelp winhttp taskschd)
 add_dependencies(lumen-dwm-host lumen-dwm)
 
 set(lumen_executables lumen-glass lumen-dwm-host)
@@ -138,6 +142,7 @@ if(LUMEN_BUILD_TESTS)
     tests/unit/crash_guard_tests.cpp
     tests/unit/geometry_tests.cpp
     tests/unit/glass_look_tests.cpp
+    tests/unit/host_task_tests.cpp
     tests/unit/kernel_sigma_tests.cpp
     tests/unit/lens_plan_tests.cpp
     tests/unit/options_tests.cpp

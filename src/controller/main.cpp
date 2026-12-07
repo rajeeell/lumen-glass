@@ -18,11 +18,13 @@
 #include <utility>
 #include <vector>
 
+#include "controller/dwm_host_link.h"
 #include "controller/explorer_link.h"
 #include "controller/settings_store.h"
 #include "controller/startup_entry.h"
 #include "controller/tray_icon.h"
 #include "core/crash_guard.h"
+#include "core/host_task.h"
 #include "core/options.h"
 #include "resource.h"
 #include "version.h"
@@ -51,7 +53,9 @@ constexpr wchar_t kExerciseMessage[] = L"LumenGlass.Exercise";
 constexpr UINT kTrayCallback = WM_APP + 1;
 constexpr UINT kHostEnded = WM_APP + 2; // wParam: the surface whose host process ended
 constexpr UINT kForegroundChanged = WM_APP + 3; // wParam: the process id of the new foreground window
+constexpr UINT kLensChanged = WM_APP + 4;       // the DWM host changed the lens
 constexpr UINT_PTR kRetryTimerBase = 1; // one retry timer per surface: base + surface
+constexpr UINT_PTR kHostTimer = 64;     // while the DWM host starts
 constexpr int kMaxRetries = 15;
 constexpr wchar_t kExplorerModuleFile[] = L"lumen-explorer.dll";
 
@@ -199,7 +203,7 @@ class Controller {
     // offers to start with Windows.
     Controller(HINSTANCE instance, std::wstring configDirectory, bool useShell,
                std::unique_ptr<StartupEntry> startup)
-        : instance_(instance), store_(std::move(configDirectory)),
+        : instance_(instance), useShell_(useShell), store_(std::move(configDirectory)),
           tray_(instance, IDI_LUMEN_GLASS, kTrayCallback), startup_(std::move(startup)) {
         for (const Surface surface : kAllSurfaces) {
             SurfaceState& state = State(surface);
@@ -245,9 +249,14 @@ class Controller {
         // When elevated, let Explorer (which is not) still reach us.
         if (taskbarCreated_) ChangeWindowMessageFilterEx(hwnd_, taskbarCreated_, MSGFLT_ALLOW, nullptr);
         for (SurfaceState& state : surfaces_) state.notify = hwnd_;
+        // Only the normal copy runs the DWM host: there is one per user.
+        if (useShell_ && startup_) {
+            host_ = std::make_unique<DwmHostLink>(store_.FilePath(), hwnd_, kLensChanged, kHostTimer);
+        }
 
         tray_.Show(hwnd_, Tooltip()); // may fail if Explorer is not running yet; retried on TaskbarCreated
         ApplyAll();
+        UpdateHost();
         return true;
     }
 
@@ -329,6 +338,16 @@ class Controller {
                 Apply(state); // the new host may still be starting: retried
             }
             return 0;
+        case kLensChanged:
+            // The new lens reaches only effects DWM builds anew: have the
+            // glass make its backdrop again.
+            lensEpoch_ = !lensEpoch_;
+            ApplyAll();
+            return 0;
+        case WM_DISPLAYCHANGE:
+            // The lens follows each display's scale.
+            if (host_) host_->Update(LensWanted(settings_));
+            return 0;
         case kForegroundChanged:
             // A window came to the front while a sandboxed surface was out of
             // reach. If it is that surface's host, the surface just opened
@@ -346,7 +365,10 @@ class Controller {
             if (HIWORD(wParam) == 0 && lParam == 0) RunCommand(LOWORD(wParam));
             return 0;
         case WM_TIMER:
-            if (wParam >= kRetryTimerBase && wParam < kRetryTimerBase + std::size(surfaces_)) {
+            if (wParam == kHostTimer && host_) {
+                host_->OnTimer();
+                tray_.SetTooltip(Tooltip());
+            } else if (wParam >= kRetryTimerBase && wParam < kRetryTimerBase + std::size(surfaces_)) {
                 KillTimer(hwnd_, wParam);
                 Apply(surfaces_[wParam - kRetryTimerBase]);
             }
@@ -361,6 +383,7 @@ class Controller {
                 if (state.link) state.link->Restore(); // leave the shell as Windows draws it
             }
             StopForegroundHook();
+            if (host_) host_->Stop(); // the host pauses the lens: DWM draws its own blur again
             tray_.Hide();
             PostQuitMessage(kExitOk);
             return 0;
@@ -376,7 +399,18 @@ class Controller {
         const LoadResult result = store_.Load();
         settings_ = result.settings;
         status_ = result.status;
-        if (hwnd_) ApplyAll();
+        if (hwnd_) {
+            ApplyAll();
+            UpdateHost();
+        }
+        tray_.SetTooltip(Tooltip());
+    }
+
+    // Starts the DWM host or has it read the settings again; it sets the
+    // lens event once it has, and the glass is then made again (kLensChanged).
+    void UpdateHost() {
+        if (!host_) return;
+        host_->Update(LensWanted(settings_));
         tray_.SetTooltip(Tooltip());
     }
 
@@ -411,7 +445,8 @@ class Controller {
     void Apply(SurfaceState& state) {
         if (!state.link || !hwnd_) return;
         if (Wanted(state)) {
-            const GlassLook look = LookFromSettings(settings_, lightTheme_);
+            GlassLook look = LookFromSettings(settings_, lightTheme_);
+            look.lensEpoch = lensEpoch_;
             state.result = state.link->Apply(true, &look);
             if (state.result == ExplorerLink::Result::Ok) Watch(state);
         } else {
@@ -479,6 +514,12 @@ class Controller {
                 problems.push_back(title + L": " + ExplorerLink::Describe(state.result));
             }
         }
+        if (host_ && LensWanted(settings_)) {
+            const DwmHostLink::Status host = host_->status();
+            if (host != DwmHostLink::Status::Running && host != DwmHostLink::Status::Starting) {
+                problems.push_back(std::wstring(L"Refraction ") + DwmHostLink::Describe(host));
+            }
+        }
         if (problems.empty()) return text + L"On";
         for (size_t i = 0; i < problems.size(); ++i) text += (i ? L"\n" : L"") + problems[i];
         return text; // the tray cuts it at 127 characters
@@ -533,6 +574,7 @@ class Controller {
             OpenSettingsFile();
             break;
         case kMenuReload:
+            if (host_) host_->AllowPrompt(); // asks for administrator rights again if they were refused
             ReloadSettings();
             break;
         case kMenuAbout:
@@ -663,6 +705,7 @@ class Controller {
     }
 
     HINSTANCE instance_;
+    bool useShell_;
     HWND hwnd_ = nullptr;
     bool classRegistered_ = false;
     SettingsStore store_;
@@ -676,6 +719,8 @@ class Controller {
     std::unique_ptr<StartupEntry> startup_; // null for test instances
     bool lightTheme_ = ShellUsesLightTheme();
     SurfaceState surfaces_[std::size(kAllSurfaces)]; // indexed by Surface
+    std::unique_ptr<DwmHostLink> host_;              // the normal copy's, once the window exists
+    bool lensEpoch_ = false;                         // flipped each time the lens in DWM changes
     HWINEVENTHOOK foregroundHook_ = nullptr;         // see UpdateForegroundHook
 };
 

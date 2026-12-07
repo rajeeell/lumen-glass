@@ -256,6 +256,7 @@ struct GlassSlot {
     bool painted = false;
     float blur = 0.0f;       // backdrop only: the effect its brush was made with
     float saturation = 0.0f;
+    bool lensEpoch = false;
 };
 
 // The glass of one surface (a taskbar, the Start menu). Changed only on that
@@ -327,17 +328,18 @@ wuc::CompositionEffectFactory BackdropFactory(const wuc::Compositor& compositor,
 
 // Gives a sprite the look of one layer. Its brush is changed in place when it
 // has the right kind; a new one is made only when the kind (or, for the
-// backdrop, the effect) changes.
+// backdrop, the effect or the lens epoch) changes.
 void Paint(const wuc::Compositor& compositor, GlassSlot& slot, const GlassLayer& layer) {
     switch (layer.kind) {
     case GlassLayer::Kind::Backdrop:
         if (!slot.painted || slot.kind != GlassLayer::Kind::Backdrop || slot.blur != layer.blur ||
-            slot.saturation != layer.saturation) {
+            slot.saturation != layer.saturation || slot.lensEpoch != layer.lensEpoch) {
             auto brush = BackdropFactory(compositor, layer.blur, layer.saturation).CreateBrush();
             brush.SetSourceParameter(L"backdrop", compositor.CreateBackdropBrush());
             slot.sprite.Brush(brush);
             slot.blur = layer.blur;
             slot.saturation = layer.saturation;
+            slot.lensEpoch = layer.lensEpoch;
         }
         break;
     case GlassLayer::Kind::Gradient: {

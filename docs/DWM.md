@@ -177,11 +177,11 @@ two). Repeated crashes are worse. So:
    taskbar, Start, the flyouts and the rest of the shell's acrylic (see
    [SURFACES.md](SURFACES.md#on-screen)), with dispersion, and its cost is
    measured. The host turns the lens on from the settings (see
-   [Turning the lens on](#turning-the-lens-on)). Next: the controller starts
-   the host and applies the taskbar's glass again when the lens changes.
+   [Turning the lens on](#turning-the-lens-on)), and Lumen Glass starts the
+   host and makes the taskbar's glass again when the lens changes (see
+   [How Lumen Glass starts the host](#how-lumen-glass-starts-the-host)).
 3. **Refraction.** The pass: lens, dispersion and specular, with a
-   `Refraction` setting for strength. The controller starts the host: the
-   UAC prompt and the scheduled task. Pixel tests on the taskbar, Start and
+   `Refraction` setting for strength. Pixel tests on the taskbar, Start and
    flyouts, the stress test, and sleep and resume.
 4. **App windows.** Glass title bars and frames through the window backdrops
    in udwm.
@@ -205,6 +205,8 @@ lumen-dwm-host [--settings <file>]          load the module and keep it loaded
 lumen-dwm-host --once [--settings <file>]   load it, then exit
 lumen-dwm-host --stop     ask a running host to stop (needs no elevation)
 lumen-dwm-host --reload   ask it to read the settings again (needs no elevation)
+lumen-dwm-host --install --settings <file>   set up the task that starts it, and start it
+lumen-dwm-host --uninstall                   stop it, and remove the task and its copy
 ```
 
 With `--settings`, the host also turns the lens on as that settings file
@@ -247,9 +249,60 @@ file.
 | 4 | DWM's DLLs are not the builds on disk: nothing done |
 | 5 | Not elevated |
 | 6 | Another host is running |
+| 7 | `--install` or `--uninstall`: the scheduled task could not be set up, started or removed |
 
 The module is about 130 KB, because it carries its own C runtime as the rest
 of Lumen Glass does. The live test is in [TESTING.md](TESTING.md#live-test-of-the-dwm-host).
+
+### How Lumen Glass starts the host
+
+The host must run elevated and Lumen Glass does not, so Lumen Glass starts
+it through a scheduled task (`src/controller/dwm_host_link.*`,
+`src/core/host_task.*`). A task that runs a program with a user's highest
+rights may be started by that user without a prompt; only setting it up
+needs administrator rights. So Windows asks once:
+
+1. When the settings ask for the lens (the glass on, `Refraction` above 0,
+   a surface the lens reaches on), Lumen Glass looks for the task
+   `Lumen Glass DWM host <user SID>` in the Task Scheduler's root folder. It
+   must run `%ProgramData%\LumenGlass\lumen-dwm-host.exe` with
+   `--settings` and this settings file, and that copy and
+   `lumen-dwm.dll` next to it must be byte for byte the ones next to
+   `lumen-glass.exe`.
+2. If not (the first time, or after an update), it runs its own
+   `lumen-dwm-host.exe --install --settings <file>` as administrator: the
+   UAC prompt. `--install` stops a running host, copies the host and the
+   module into the data folder (only administrators may change it), sets up
+   the task (the user signed in at the PC, highest rights, no trigger, no
+   time limit, on battery too, one copy at a time) and starts it. If the
+   prompt is refused, Lumen Glass does not ask again until **Reload
+   settings**; the tooltip says why refraction is off.
+3. Otherwise it starts the task, with no prompt. A host that already runs
+   reads the settings again instead.
+
+The host sets the event `Local\LumenGlassDwmHostLens` each time it has told
+the module about the lens: when it loads it into a DWM, after each change,
+and when it pauses it. Lumen Glass waits on it (a thread-pool wait, so it
+stays idle) and then has the glass make its backdrop brush again: it flips
+a bit in the look it sends the Explorer module (`GlassLook::lensEpoch`), and
+the module makes a new brush for the backdrop layer only. DWM builds the new
+brush's effect, and fills its constants, with the new lens; without this,
+the taskbar would keep the lens it had until its glass changed for another
+reason (see [Turning the lens on](#turning-the-lens-on)). Start and the
+flyouts take the new lens the next time they open. Explorer modules from
+before this change ignore the bit until Explorer restarts.
+
+**Reload settings** has the host read the settings again; so does a change
+of displays. With the lens no longer wanted, a running host pauses it and
+stays. **Quit** stops the host, which pauses the lens. The next start of
+Lumen Glass starts the host again, and it restarts DWM once, as when the
+lens is first turned on.
+
+`lumen-dwm-host --uninstall`, as administrator, stops the host and removes
+the task and the copies `--install` made; the log, the crash guard and the
+symbols stay. Only the normal copy of Lumen Glass starts the host (not
+copies started with `--instance`). It needs an administrator account: a
+standard user's highest rights cannot load the module into DWM.
 
 ## What the probe found
 
@@ -458,7 +511,8 @@ What the live runs showed about DWM:
   left in a `Max` kernel's rows 126 and 127 would otherwise stay for good.
   A change to the lens reaches each surface when DWM next fills its
   constants: Start and the flyouts at once, the taskbar when its glass is
-  applied again (the controller will do that when it starts the host).
+  made again (Lumen Glass does that each time the lens changes; see
+  [How Lumen Glass starts the host](#how-lumen-glass-starts-the-host)).
 - **Off pauses the lens.** With no σ range the lens kernels stay in and
   bend nothing, so they draw DWM's own blur, and bending again needs no
   restart. Stopping the host pauses it the same way; the lens kernels go
@@ -473,6 +527,14 @@ Start's pixels matched the unbent frame exactly (unmarked lens kernels draw
 like DWM's own; see [Which kernels](#which-kernels)), and on again matched
 the first time exactly. The taskbar kept the lens while paused, as above:
 the test did not apply its glass again.
+
+Started by Lumen Glass (same build and scale), the first start asked once
+for administrator rights, set up the task and started the host, which
+restarted DWM. Reloads to `Refraction` 12, 0 and 24 each changed the
+taskbar (pixels against a striped pattern, the clock left out), and 24
+again matched the first 24 exactly. Quit stopped the host; the next start
+asked nothing, started the task, restarted DWM once, and the taskbar matched
+the first 24 exactly. `--uninstall` removed the task and the copies.
 
 ### The look
 

@@ -10,6 +10,14 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **Lumen Glass starts the DWM host.** When the settings ask for
+  refraction, Lumen Glass starts the host through a scheduled task, so
+  Windows asks for administrator rights only once, to set the task up
+  (`lumen-dwm-host --install`; `--uninstall` removes it). Reload settings
+  has the host read them again, quitting stops it, and each time the lens
+  changes the taskbar makes its glass again so it shows the new lens at
+  once. See
+  [docs/DWM.md](docs/DWM.md#how-lumen-glass-starts-the-host).
 - **The DWM host turns the lens on from the settings.**
   `lumen-dwm-host --settings <file>` plans the lens from `Refraction`,
   `Blur`, the surfaces that are on and each display's scale, finds its

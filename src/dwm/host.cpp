@@ -12,6 +12,15 @@
 //   lumen-dwm-host --once [--settings <file>]   load it, then exit
 //   lumen-dwm-host --stop     ask a running host to stop (needs no elevation)
 //   lumen-dwm-host --reload   ask it to read the settings again (needs no elevation)
+//   lumen-dwm-host --install --settings <file>   set up the task that starts it, and start it
+//   lumen-dwm-host --uninstall                   stop it and remove the task and its copy
+//
+// Lumen Glass starts the host through a scheduled task, set up once with
+// --install (the one time it asks for administrator rights): the task runs
+// a copy of the host in %ProgramData%\LumenGlass with the user's highest
+// rights, and the user may start it without a prompt. After each change to
+// the lens the host sets an event, so Lumen Glass can have the taskbar make
+// its glass again (DWM only takes a new lens into effects it builds anew).
 //
 // With --settings, the host also turns the lens on or off as that settings
 // file says. It reads the file and the displays' scales, finds the lens's
@@ -26,6 +35,7 @@
 // It writes what it does to %ProgramData%\LumenGlass\dwm-host.log.
 
 #include <windows.h>
+#include <objbase.h>
 #include <sddl.h>
 #include <shellapi.h>
 #include <shellscalingapi.h>
@@ -39,12 +49,14 @@
 
 #include "controller/settings_store.h"
 #include "core/crash_guard.h"
+#include "core/host_task.h"
 #include "core/lens_plan.h"
 #include "core/settings.h"
 #include "core/text.h"
 #include "dwm/injector.h"
 #include "dwm/lens_setup.h"
 #include "version.h"
+#include "win/scheduled_task.h"
 #include "win/system_info.h"
 #include "win/unique_handle.h"
 
@@ -53,8 +65,10 @@ namespace lumen::dwm {
 namespace {
 
 constexpr wchar_t kInstanceName[] = L"Local\\LumenGlassDwmHost";
-constexpr wchar_t kStopEventName[] = L"Local\\LumenGlassDwmHostStop";
-constexpr wchar_t kReloadEventName[] = L"Local\\LumenGlassDwmHostReload";
+constexpr const wchar_t* kStopEventName = kHostStopEvent;
+constexpr const wchar_t* kReloadEventName = kHostReloadEvent;
+constexpr const wchar_t* kLensEventName = kHostLensEvent;
+constexpr DWORD kStopWaitMs = 20'000; // for a running host to stop, when installing
 constexpr wchar_t kGuardSection[] = L"DWM";
 constexpr LONGLONG kMaxLogBytes = 256 * 1024;
 constexpr DWORD kDwmWaitMs = 60'000;    // for a new dwm.exe to appear and load its DLLs
@@ -73,6 +87,7 @@ enum Exit : int {
     kExitWrongBuild = 4, // DWM's DLLs are not the builds prepared for: nothing done
     kExitNotElevated = 5,
     kExitAlreadyRunning = 6,
+    kExitTaskFailed = 7, // the scheduled task could not be set up, started or removed
 };
 
 std::wstring g_folder; // %ProgramData%\LumenGlass, once secured
@@ -160,9 +175,9 @@ DWORD WaitForDwm(HANDLE stop, DWORD pollMs) {
     return 0;
 }
 
-// The stop and reload events: anyone signed in at this PC may set them, so
-// the controller can stop the host, or have it read the settings again,
-// without elevation.
+// The stop, reload and lens events: anyone signed in at this PC may set and
+// wait for them, so the controller can stop the host, have it read the
+// settings again, and learn when the lens changed, without elevation.
 UniqueHandle CreateSharedEvent(const wchar_t* name, bool manualReset) {
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     // SYSTEM and Administrators: all; interactive users: set and wait (0x100002).
@@ -312,12 +327,19 @@ int Run(bool once, const std::wstring& settingsPath) {
         Log(L"cannot create the stop event");
         return kExitError;
     }
+    // A stop for an earlier host is not for this one.
+    if (stop) ResetEvent(stop.Get());
     LensControl lens(settingsPath);
     UniqueHandle reload = once || !lens.Wanted() ? UniqueHandle() : CreateSharedEvent(kReloadEventName, false);
-    if (!once && lens.Wanted() && !reload) {
-        Log(L"cannot create the reload event");
+    UniqueHandle lensEvent = once || !lens.Wanted() ? UniqueHandle() : CreateSharedEvent(kLensEventName, false);
+    if (!once && lens.Wanted() && (!reload || !lensEvent)) {
+        Log(L"cannot create the reload and lens events");
         return kExitError;
     }
+    // Tells the controller the module has (or no longer has) a new lens.
+    const auto lensChanged = [&] {
+        if (lensEvent) SetEvent(lensEvent.Get());
+    };
 
     // The lens reaches only the effects DWM builds while its kernels are in:
     // DWM keeps the kernel it was given when it built an effect. So when the
@@ -359,6 +381,7 @@ int Run(bool once, const std::wstring& settingsPath) {
             return outcome.start == static_cast<uint32_t>(StartResult::WrongBuild) ? kExitWrongBuild : kExitError;
         }
         if (once) return kExitOk;
+        lensChanged();
         if (!dwm) {
             Log(L"cannot watch dwm.exe (error " + std::to_wstring(GetLastError()) + L")");
             PauseLens(pid, module, handshake);
@@ -382,10 +405,12 @@ int Run(bool once, const std::wstring& settingsPath) {
             if (!lens.Update(handshake)) continue;
             Log(L"dwm.exe " + std::to_wstring(pid) + L": " + Describe(LoadAndStart(pid, module, handshake)));
             if (handshake.mode != Mode::Probe) inFromStart = false;
+            lensChanged();
             restartIfNeeded();
         }
         if (woke == WAIT_OBJECT_0) {
             PauseLens(pid, module, handshake);
+            lensChanged();
             break;
         }
         if (woke != WAIT_OBJECT_0 + 1) {
@@ -419,6 +444,100 @@ int Run(bool once, const std::wstring& settingsPath) {
     return kExitOk;
 }
 
+bool SameFolder(const std::wstring& a, const std::wstring& b) {
+    return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(), static_cast<int>(b.size()), TRUE) ==
+           CSTR_EQUAL;
+}
+
+// Asks a host that runs in this session to stop, and waits until it has
+// (its stop event is gone). Returns false if it is still running.
+bool StopRunningHost() {
+    {
+        UniqueHandle event(OpenEventW(EVENT_MODIFY_STATE, FALSE, kStopEventName));
+        if (!event) return true;
+        Log(L"asking the running host to stop");
+        SetEvent(event.Get());
+    }
+    for (DWORD waited = 0; waited < kStopWaitMs; waited += 100) {
+        Sleep(100);
+        if (!UniqueHandle(OpenEventW(SYNCHRONIZE, FALSE, kStopEventName))) return true;
+    }
+    return false;
+}
+
+std::wstring Hresult(HRESULT hr) {
+    wchar_t text[16]{};
+    swprintf_s(text, L"0x%08X", static_cast<unsigned>(hr));
+    return text;
+}
+
+// --install: copies the host and the module into the folder only
+// administrators can change, sets up the task that starts that copy with
+// these settings (replacing an earlier one), and starts it.
+int Install(const std::wstring& settingsPath) {
+    if (!IsElevated()) return kExitNotElevated;
+    std::wstring error;
+    g_folder = SecureDataFolder(error);
+    if (g_folder.empty()) return kExitError;
+    Log(std::wstring(L"setting up host ") + LUMEN_VERSION_WSTRING + L" for " + settingsPath);
+    const std::wstring sid = CurrentUserSid();
+    if (sid.empty()) {
+        Log(L"cannot tell who the user is");
+        return kExitError;
+    }
+    // A running copy holds its files, and runs the old build.
+    if (!StopRunningHost()) {
+        Log(L"the running host did not stop");
+        return kExitError;
+    }
+    const std::wstring own = OwnFolder();
+    if (!SameFolder(own, g_folder)) {
+        for (const wchar_t* name : {kHostExecutable, kDwmModule}) {
+            if (!CopyFresh(own + L"\\" + name, g_folder + L"\\" + name, error)) {
+                Log(error);
+                return kExitError;
+            }
+        }
+    }
+    const std::wstring task = HostTaskName(sid);
+    HRESULT hr = RegisterTaskXml(task, HostTaskXml(sid, g_folder + L"\\" + kHostExecutable, settingsPath));
+    if (FAILED(hr)) {
+        Log(L"cannot set up the task (" + Hresult(hr) + L")");
+        return kExitTaskFailed;
+    }
+    if (FAILED(hr = RunTask(task))) {
+        Log(L"cannot start the task (" + Hresult(hr) + L")");
+        return kExitTaskFailed;
+    }
+    Log(L"task \"" + task + L"\" set up and started");
+    return kExitOk;
+}
+
+// --uninstall: stops the host, and removes the task and the copies Install
+// made. The log, the crash guard and the symbols stay.
+int Uninstall() {
+    if (!IsElevated()) return kExitNotElevated;
+    std::wstring error;
+    g_folder = SecureDataFolder(error);
+    if (g_folder.empty()) return kExitError;
+    const std::wstring sid = CurrentUserSid();
+    if (sid.empty()) return kExitError;
+    if (!StopRunningHost()) Log(L"the running host did not stop");
+    const HRESULT hr = DeleteTask(HostTaskName(sid));
+    if (FAILED(hr)) {
+        Log(L"cannot remove the task (" + Hresult(hr) + L")");
+        return kExitTaskFailed;
+    }
+    for (const wchar_t* name : {kHostExecutable, kDwmModule}) {
+        const std::wstring path = g_folder + L"\\" + name;
+        if (!DeleteFileW(path.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND) {
+            Log(L"cannot delete " + path + L" (error " + std::to_wstring(GetLastError()) + L")");
+        }
+    }
+    Log(L"host removed");
+    return kExitOk;
+}
+
 } // namespace
 
 } // namespace lumen::dwm
@@ -434,6 +553,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     if (args.size() == 1 && args[0] == L"--stop") return lumen::dwm::Signal(lumen::dwm::kStopEventName);
     if (args.size() == 1 && args[0] == L"--reload") return lumen::dwm::Signal(lumen::dwm::kReloadEventName);
+    if (args.size() == 1 && args[0] == L"--uninstall") {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const int result = lumen::dwm::Uninstall();
+        if (SUCCEEDED(com)) CoUninitialize();
+        return result;
+    }
+    if (args.size() == 3 && args[0] == L"--install" && args[1] == L"--settings" && !args[2].empty()) {
+        const std::wstring settings = lumen::AbsolutePath(args[2]);
+        if (settings.empty()) return lumen::dwm::kExitUsage;
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const int result = lumen::dwm::Install(settings);
+        if (SUCCEEDED(com)) CoUninitialize();
+        return result;
+    }
     bool once = false;
     std::wstring settings;
     for (size_t i = 0; i < args.size(); ++i) {
