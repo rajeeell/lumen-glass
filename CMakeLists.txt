@@ -86,7 +86,7 @@ add_executable(lumen-glass WIN32
   res/lumen-glass.rc
   res/lumen-glass.manifest)
 target_include_directories(lumen-glass PRIVATE res ${CMAKE_CURRENT_BINARY_DIR}/generated)
-target_link_libraries(lumen-glass PRIVATE lumen_core comctl32 dwmapi gdiplus ole32 oleaut32 shell32 taskschd uxtheme)
+target_link_libraries(lumen-glass PRIVATE lumen_core comctl32 dwmapi ole32 oleaut32 shell32 taskschd uxtheme)
 
 # The Explorer module, loaded into explorer.exe to make the taskbar see-through.
 # It uses C++/WinRT, which ships with the Windows SDK.

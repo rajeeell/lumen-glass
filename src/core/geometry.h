@@ -49,6 +49,17 @@ void BuildRefractionMap(uint32_t* pixels, int width, int height, int stridePixel
 // Decodes one pixel of a refraction map back into an offset in pixels.
 Vec2 DecodeRefractionPixel(uint32_t pixel, float maxOffset);
 
+// How much of the pixel centred on (px, py) a rounded rectangle covers, from
+// 0 to 1. With lineWidth > 0, only an outline of that width inside its edge.
+float RoundedRectCoverage(float px, float py, const RectF& rect, float radius, float lineWidth = 0.0f);
+
+// Paints a rounded rectangle (or its outline, with lineWidth > 0) into 32-bit
+// pixels (0x00RRGGBB), blending `rgb` by coverage so the edges are smooth.
+// Only pixels inside the buffer are touched. A circle is a rounded rectangle
+// whose radius is half its size.
+void PaintRoundedRect(uint32_t* pixels, int width, int height, int stridePixels, const RectF& rect, float radius,
+                      float lineWidth, uint32_t rgb);
+
 // Frame-rate independent exponential approach of current toward target.
 // Snaps to target once the difference is too small to see.
 float Approach(float current, float target, float dtSeconds, float rate);

@@ -20,6 +20,40 @@ RectF Inflate(const RectF& rect, float dx, float dy) {
     return RectF{rect.left - dx, rect.top - dy, rect.right + dx, rect.bottom + dy};
 }
 
+float RoundedRectCoverage(float px, float py, const RectF& rect, float radius, float lineWidth) {
+    if (rect.Empty()) return 0.0f;
+    const float d = RoundedRectDistance(px, py, rect, radius, nullptr);
+    const float inside = std::clamp(0.5f - d, 0.0f, 1.0f);
+    if (lineWidth <= 0.0f) return inside;
+    return std::max(inside - std::clamp(0.5f - (d + lineWidth), 0.0f, 1.0f), 0.0f);
+}
+
+void PaintRoundedRect(uint32_t* pixels, int width, int height, int stridePixels, const RectF& rect, float radius,
+                      float lineWidth, uint32_t rgb) {
+    if (!pixels || width <= 0 || height <= 0 || rect.Empty()) return;
+    const int x0 = std::max(static_cast<int>(std::floor(rect.left)) - 1, 0);
+    const int y0 = std::max(static_cast<int>(std::floor(rect.top)) - 1, 0);
+    const int x1 = std::min(static_cast<int>(std::ceil(rect.right)) + 1, width);
+    const int y1 = std::min(static_cast<int>(std::ceil(rect.bottom)) + 1, height);
+    const float sr = static_cast<float>((rgb >> 16) & 0xFF);
+    const float sg = static_cast<float>((rgb >> 8) & 0xFF);
+    const float sb = static_cast<float>(rgb & 0xFF);
+    for (int y = y0; y < y1; ++y) {
+        uint32_t* row = pixels + static_cast<ptrdiff_t>(y) * stridePixels;
+        for (int x = x0; x < x1; ++x) {
+            const float a = RoundedRectCoverage(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, rect,
+                                                radius, lineWidth);
+            if (a <= 0.0f) continue;
+            const uint32_t d = row[x];
+            const auto blend = [a](float source, uint32_t target) {
+                const float t = static_cast<float>(target);
+                return static_cast<uint32_t>(std::lround(t + (source - t) * a));
+            };
+            row[x] = (blend(sr, (d >> 16) & 0xFF) << 16) | (blend(sg, (d >> 8) & 0xFF) << 8) | blend(sb, d & 0xFF);
+        }
+    }
+}
+
 float RoundedRectDistance(float px, float py, const RectF& rect, float radius, Vec2* normal) {
     const float halfW = rect.Width() * 0.5f;
     const float halfH = rect.Height() * 0.5f;

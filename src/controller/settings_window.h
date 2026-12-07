@@ -56,8 +56,9 @@ class SettingsWindow {
     HWND Window() const { return hwnd_; }
 
     // For the soak test: makes the window without showing it, draws it once
-    // and closes it again. Does nothing while the window is open.
-    void Exercise(const Settings& settings, const std::wstring& status);
+    // and closes it again. Does nothing while the window is open. With
+    // `snapshot`, also saves what it drew there as a .bmp file.
+    void Exercise(const Settings& settings, const std::wstring& status, const wchar_t* snapshot = nullptr);
 
     // Control identifiers, also used by tests through WM_COMMAND.
     enum ControlId : int {
@@ -132,7 +133,6 @@ class SettingsWindow {
     bool offersStartup_;
     bool classRegistered_ = false;
     HWND hwnd_ = nullptr;
-    ULONG_PTR gdiplus_ = 0;
     UINT dpi_ = 96;
     bool light_ = false;
     Palette colors_{};

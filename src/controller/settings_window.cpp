@@ -20,17 +20,7 @@
 #include <cwchar>
 #include <iterator>
 
-// GDI+ draws the rounded shapes smoothly. Its headers expect min and max.
-namespace Gdiplus {
-using std::max;
-using std::min;
-} // namespace Gdiplus
-#include <objidl.h>
-#pragma warning(push)
-#pragma warning(disable : 4458)
-#include <gdiplus.h>
-#pragma warning(pop)
-
+#include "core/geometry.h"
 #include "version.h"
 
 namespace lumen {
@@ -87,44 +77,51 @@ COLORREF Mix(COLORREF a, COLORREF b, float t) {
                channel(GetBValue(a), GetBValue(b)));
 }
 
-Gdiplus::Color ToColor(COLORREF c) { return Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); }
+// The pixels of the bitmap a buffer draws into, to paint smooth shapes into
+// directly (core/geometry). Empty if the DC has no 32-bit DIB selected.
+struct Canvas {
+    uint32_t* pixels = nullptr;
+    int width = 0;
+    int height = 0;
+    int stride = 0; // in pixels
+};
 
-void AddRoundRect(Gdiplus::GraphicsPath& path, float x, float y, float w, float h, float r) {
-    r = std::min(r, std::min(w, h) / 2);
-    const float d = r * 2;
-    if (d <= 0) {
-        path.AddRectangle(Gdiplus::RectF(x, y, w, h));
-        return;
+Canvas CanvasOf(HDC dc) {
+    Canvas canvas;
+    DIBSECTION dib{};
+    const auto bitmap = static_cast<HBITMAP>(GetCurrentObject(dc, OBJ_BITMAP));
+    if (!bitmap || GetObjectW(bitmap, sizeof(dib), &dib) != sizeof(dib) || !dib.dsBm.bmBits ||
+        dib.dsBm.bmBitsPixel != 32) {
+        return canvas;
     }
-    path.AddArc(x, y, d, d, 180, 90);
-    path.AddArc(x + w - d, y, d, d, 270, 90);
-    path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
-    path.AddArc(x, y + h - d, d, d, 90, 90);
-    path.CloseFigure();
+    canvas.width = dib.dsBm.bmWidth;
+    canvas.height = dib.dsBm.bmHeight;
+    canvas.stride = dib.dsBm.bmWidthBytes / 4;
+    // Every bitmap drawn into here is a Buffer's, which is top-down. (GetObject
+    // does not say which way a DIB section runs, so it cannot be asked.)
+    canvas.pixels = static_cast<uint32_t*>(dib.dsBm.bmBits);
+    GdiFlush(); // GDI drawing so far must land before we touch the pixels
+    return canvas;
 }
 
-void FillRound(Gdiplus::Graphics& g, COLORREF color, float x, float y, float w, float h, float r) {
+uint32_t ToRgb(COLORREF c) {
+    return (static_cast<uint32_t>(GetRValue(c)) << 16) | (static_cast<uint32_t>(GetGValue(c)) << 8) | GetBValue(c);
+}
+
+void FillRound(const Canvas& g, COLORREF color, float x, float y, float w, float h, float r) {
     if (w <= 0 || h <= 0) return;
-    Gdiplus::GraphicsPath path;
-    AddRoundRect(path, x, y, w, h, r);
-    Gdiplus::SolidBrush brush(ToColor(color));
-    g.FillPath(&brush, &path);
+    PaintRoundedRect(g.pixels, g.width, g.height, g.stride, RectF{x, y, x + w, y + h}, r, 0.0f, ToRgb(color));
 }
 
 // A line of `width` inside the rectangle.
-void StrokeRound(Gdiplus::Graphics& g, COLORREF color, float width, float x, float y, float w, float h, float r) {
-    const float half = width / 2;
-    Gdiplus::GraphicsPath path;
-    AddRoundRect(path, x + half, y + half, w - width, h - width, r - half);
-    Gdiplus::Pen pen(ToColor(color), width);
-    g.DrawPath(&pen, &path);
+void StrokeRound(const Canvas& g, COLORREF color, float width, float x, float y, float w, float h, float r) {
+    PaintRoundedRect(g.pixels, g.width, g.height, g.stride, RectF{x, y, x + w, y + h}, r, width, ToRgb(color));
 }
 
-void FillCircle(Gdiplus::Graphics& g, COLORREF color, float cx, float cy, float d) {
-    Gdiplus::SolidBrush brush(ToColor(color));
-    g.FillEllipse(&brush, cx - d / 2, cy - d / 2, d, d);
+void FillCircle(const Canvas& g, COLORREF color, float cx, float cy, float d) {
+    PaintRoundedRect(g.pixels, g.width, g.height, g.stride, RectF{cx - d / 2, cy - d / 2, cx + d / 2, cy + d / 2},
+                     d / 2, 0.0f, ToRgb(color));
 }
-
 void Fill(HDC dc, const RECT& rect, COLORREF color) {
     SetDCBrushColor(dc, color);
     FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
@@ -188,7 +185,15 @@ class Buffer {
     Buffer(HDC target, int width, int height) : target_(target), width_(width), height_(height) {
         if (width <= 0 || height <= 0) return;
         dc_ = CreateCompatibleDC(target);
-        bitmap_ = dc_ ? CreateCompatibleBitmap(target, width, height) : nullptr;
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(info.bmiHeader);
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = -height; // top-down
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        void* bits = nullptr;
+        bitmap_ = dc_ ? CreateDIBSection(target, &info, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
         if (!bitmap_) {
             if (dc_) DeleteDC(dc_);
             dc_ = nullptr;
@@ -217,10 +222,7 @@ class Buffer {
     HGDIOBJ old_ = nullptr;
 };
 
-void PrepareGraphics(Gdiplus::Graphics& g) {
-    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-}
+
 
 } // namespace
 
@@ -283,39 +285,65 @@ void SettingsWindow::SetStatus(const std::wstring& status) {
 
 void SettingsWindow::Close() { Destroy(); }
 
-void SettingsWindow::Exercise(const Settings& settings, const std::wstring& status) {
+void SettingsWindow::Exercise(const Settings& settings, const std::wstring& status, const wchar_t* snapshot) {
     if (hwnd_) return;
     settings_ = settings;
     status_ = status;
     if (!Create(false)) return;
     RECT client{};
     GetClientRect(hwnd_, &client);
-    if (HDC screen = GetDC(hwnd_)) {
-        HDC dc = CreateCompatibleDC(screen);
-        HBITMAP bitmap = CreateCompatibleBitmap(screen, std::max<int>(client.right, 1), std::max<int>(client.bottom, 1));
-        if (dc && bitmap) {
-            const HGDIOBJ old = SelectObject(dc, bitmap);
-            SendMessageW(hwnd_, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
-            for (const Item& item : items_) {
-                if (item.control) SendMessageW(item.control, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
-            }
-            SendMessageW(resetButton_, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
-            SelectObject(dc, old);
+    const int width = std::max<int>(client.right, 1);
+    const int height = std::max<int>(client.bottom, 1);
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height; // top-down
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HDC dc = CreateCompatibleDC(nullptr);
+    HBITMAP bitmap = dc ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+    if (dc && bitmap) {
+        const HGDIOBJ old = SelectObject(dc, bitmap);
+        SendMessageW(hwnd_, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+        // Each control draws itself where it sits in the window.
+        for (HWND child = GetWindow(hwnd_, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+            RECT rect{};
+            GetWindowRect(child, &rect);
+            MapWindowPoints(nullptr, hwnd_, reinterpret_cast<POINT*>(&rect), 2);
+            // Controls may leave a clip region behind, which would hide
+            // the ones drawn after them.
+            const int saved = SaveDC(dc);
+            SetViewportOrgEx(dc, rect.left, rect.top, nullptr);
+            SendMessageW(child, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+            RestoreDC(dc, saved);
         }
-        if (bitmap) DeleteObject(bitmap);
-        if (dc) DeleteDC(dc);
-        ReleaseDC(hwnd_, screen);
+        GdiFlush();
+        if (snapshot) {
+            BITMAPFILEHEADER file{};
+            const DWORD size = static_cast<DWORD>(width) * static_cast<DWORD>(height) * 4;
+            file.bfType = 0x4D42; // "BM"
+            file.bfOffBits = sizeof(file) + sizeof(info.bmiHeader);
+            file.bfSize = file.bfOffBits + size;
+            HANDLE out = CreateFileW(snapshot, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (out != INVALID_HANDLE_VALUE) {
+                DWORD written = 0;
+                WriteFile(out, &file, sizeof(file), &written, nullptr);
+                WriteFile(out, &info.bmiHeader, sizeof(info.bmiHeader), &written, nullptr);
+                WriteFile(out, bits, size, &written, nullptr);
+                CloseHandle(out);
+            }
+        }
+        SelectObject(dc, old);
     }
+    if (bitmap) DeleteObject(bitmap);
+    if (dc) DeleteDC(dc);
     Destroy();
 }
-
 bool SettingsWindow::Create(bool visible) {
     if (hwnd_) return true;
-    Gdiplus::GdiplusStartupInput input;
-    if (Gdiplus::GdiplusStartup(&gdiplus_, &input, nullptr) != Gdiplus::Ok) {
-        gdiplus_ = 0;
-        return false;
-    }
+
     INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES | ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&controls);
     if (!classRegistered_) {
@@ -326,8 +354,6 @@ bool SettingsWindow::Create(bool visible) {
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         wc.lpszClassName = kClassName;
         if (!RegisterClassExW(&wc)) {
-            Gdiplus::GdiplusShutdown(gdiplus_);
-            gdiplus_ = 0;
             return false;
         }
         classRegistered_ = true;
@@ -343,8 +369,6 @@ bool SettingsWindow::Create(bool visible) {
                         WS_CLIPCHILDREN;
     if (!CreateWindowExW(WS_EX_CONTROLPARENT, kClassName, kTitle, style, monitor.rcWork.left, monitor.rcWork.top,
                          200, 200, nullptr, nullptr, instance_, this)) {
-        Gdiplus::GdiplusShutdown(gdiplus_);
-        gdiplus_ = 0;
         return false;
     }
     dpi_ = GetDpiForWindow(hwnd_);
@@ -398,6 +422,7 @@ bool SettingsWindow::Create(bool visible) {
     }
     return true;
 }
+
 
 void SettingsWindow::Destroy() {
     if (hwnd_) DestroyWindow(hwnd_); // WM_NCDESTROY gives everything back
@@ -665,8 +690,7 @@ void SettingsWindow::Paint(HDC target) {
     Fill(dc, client, colors_.background);
     const int dy = -scrollY_;
     {
-        Gdiplus::Graphics g(dc);
-        PrepareGraphics(g);
+        const Canvas g = CanvasOf(dc);
         const float radius = static_cast<float>(Scale(6));
         for (const Item& item : items_) {
             if (!item.id) continue;
@@ -736,8 +760,7 @@ void SettingsWindow::DrawToggle(HDC dc, const RECT& rect, HWND control, UINT sta
     const float x = static_cast<float>(rect.right - Scale(4)) - w;
     const float y = (static_cast<float>(rect.bottom) - h) / 2;
     {
-        Gdiplus::Graphics g(dc);
-        PrepareGraphics(g);
+        const Canvas g = CanvasOf(dc);
         COLORREF knob = 0;
         if (on) {
             const COLORREF fill = enabled ? (hot ? Mix(colors_.accent, colors_.card, 0.1f) : colors_.accent)
@@ -772,8 +795,7 @@ void SettingsWindow::DrawButton(HDC dc, const RECT& rect, HWND control, UINT sta
     const auto h = static_cast<float>(rect.bottom);
     const auto radius = static_cast<float>(Scale(4));
     {
-        Gdiplus::Graphics g(dc);
-        PrepareGraphics(g);
+        const Canvas g = CanvasOf(dc);
         FillRound(g, pressed ? colors_.buttonPressed : hot ? colors_.buttonHover : colors_.button, 0, 0, w, h,
                   radius);
         if (ShowsFocus(control)) {
@@ -804,8 +826,7 @@ void SettingsWindow::DrawSlider(HDC dc, const RECT& rect, HWND control) {
     const auto rail = static_cast<float>(Scale(4));
     const COLORREF accent = enabled ? colors_.accent : colors_.disabled;
 
-    Gdiplus::Graphics g(dc);
-    PrepareGraphics(g);
+    const Canvas g = CanvasOf(dc);
     FillRound(g, enabled ? colors_.rail : Mix(colors_.card, colors_.disabled, 0.5f), left, cy - rail / 2,
               right - left, rail, rail / 2);
     FillRound(g, accent, left, cy - rail / 2, cx - left, rail, rail / 2);
@@ -1008,8 +1029,6 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
         SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
         const LRESULT result = DefWindowProcW(hwnd_, message, wParam, lParam);
         hwnd_ = nullptr;
-        if (gdiplus_) Gdiplus::GdiplusShutdown(gdiplus_);
-        gdiplus_ = 0;
         return result;
     }
     }
