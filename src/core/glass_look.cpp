@@ -45,6 +45,7 @@ GlassLayer Backdrop(const GlassLook& look) {
     backdrop.kind = GlassLayer::Kind::Backdrop;
     backdrop.blur = look.blur;
     backdrop.saturation = kSaturation;
+    backdrop.lensEpoch = look.lensEpoch;
     return backdrop;
 }
 
@@ -99,14 +100,15 @@ GlassLook LookFromSettings(const Settings& settings, bool lightTheme) {
 }
 
 // Bits: 0-8 blur in tenths (0-300), 9-18 tint in thousandths (0-1000),
-// 19-28 highlight in thousandths, 29 light theme, 31 glass on.
+// 19-28 highlight in thousandths, 29 light theme, 30 lens epoch, 31 glass on.
+// (Modules before bit 30 ignore it.)
 uint32_t PackGlassRequest(const GlassRequest& request) {
     const GlassLook look = Sanitize(request.look);
     const auto blur = static_cast<uint32_t>(std::lround(look.blur * 10.0f));
     const auto tint = static_cast<uint32_t>(std::lround(look.tint * 1000.0f));
     const auto highlight = static_cast<uint32_t>(std::lround(look.highlight * 1000.0f));
     return (blur & 0x1FFu) | ((tint & 0x3FFu) << 9) | ((highlight & 0x3FFu) << 19) |
-           (look.lightTheme ? 1u << 29 : 0u) | (request.enabled ? 1u << 31 : 0u);
+           (look.lightTheme ? 1u << 29 : 0u) | (look.lensEpoch ? 1u << 30 : 0u) | (request.enabled ? 1u << 31 : 0u);
 }
 
 GlassRequest UnpackGlassRequest(uint32_t packed) {
@@ -116,6 +118,7 @@ GlassRequest UnpackGlassRequest(uint32_t packed) {
     request.look.tint = static_cast<float>((packed >> 9) & 0x3FFu) / 1000.0f;
     request.look.highlight = static_cast<float>((packed >> 19) & 0x3FFu) / 1000.0f;
     request.look.lightTheme = ((packed >> 29) & 1u) != 0;
+    request.look.lensEpoch = ((packed >> 30) & 1u) != 0;
     request.look = Sanitize(request.look); // bits from another process are not trusted
     return request;
 }

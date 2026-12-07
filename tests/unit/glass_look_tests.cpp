@@ -218,8 +218,9 @@ TEST(GlassRequestsSurviveTheMessage) {
     request.look.tint = 0.456f;
     request.look.highlight = 0.789f;
     request.look.lightTheme = true;
+    request.look.lensEpoch = true;
     const GlassRequest back = UnpackGlassRequest(PackGlassRequest(request));
-    CHECK(back.enabled && back.look.lightTheme);
+    CHECK(back.enabled && back.look.lightTheme && back.look.lensEpoch);
     CHECK(std::fabs(back.look.blur - 12.3f) < 0.051f);
     CHECK(std::fabs(back.look.tint - 0.456f) < 0.0006f);
     CHECK(std::fabs(back.look.highlight - 0.789f) < 0.0006f);
@@ -249,5 +250,28 @@ TEST(GlassRequestsAreSanitized) {
     for (uint32_t bits : {0xFFFFFFFFu, 0x7FFFFFFFu, 0x1FFu, 0x12345678u}) {
         const GlassLook look = UnpackGlassRequest(bits).look;
         CHECK(look == Sanitize(look));
+    }
+}
+
+TEST(TheLensEpochChangesOnlyTheBackdrop) {
+    // A new lens epoch makes the module build the backdrop brush again (so
+    // DWM takes the new lens); every other layer stays as it is.
+    GlassLook look;
+    GlassLook flipped = look;
+    flipped.lensEpoch = true;
+    for (const bool panel : {false, true}) {
+        const auto before = panel ? PanelGlassLayers(look, 1.25f) : TaskbarGlassLayers(look, 1.25f);
+        const auto after = panel ? PanelGlassLayers(flipped, 1.25f) : TaskbarGlassLayers(flipped, 1.25f);
+        CHECK(before.size() == after.size());
+        for (size_t i = 0; i < before.size() && i < after.size(); ++i) {
+            if (before[i].kind == Kind::Backdrop) {
+                CHECK(!before[i].lensEpoch && after[i].lensEpoch);
+                GlassLayer same = after[i];
+                same.lensEpoch = false;
+                CHECK(same == before[i]);
+            } else {
+                CHECK(before[i] == after[i]);
+            }
+        }
     }
 }

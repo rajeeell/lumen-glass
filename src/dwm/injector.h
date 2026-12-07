@@ -43,6 +43,10 @@ std::wstring SecureDataFolder(std::wstring& error);
 // Copies the module `source` into `folder` under a name that changes with its
 // content, and removes older copies that are not in use. Returns the copy's
 // path, or empty.
+// Copies source to 	arget as a new file, replacing any file there (it
+// fails if that one is in use).
+bool CopyFresh(const std::wstring& source, const std::wstring& target, std::wstring& error);
+
 std::wstring InstallModule(const std::wstring& source, const std::wstring& folder, std::wstring& error);
 
 enum class LoadStep {

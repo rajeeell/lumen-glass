@@ -252,6 +252,37 @@ std::wstring SecureDataFolder(std::wstring& error) {
     return folder;
 }
 
+// Writes `bytes` to a new file at `path`, which must not exist: made fresh,
+// nothing left under that name (such as a link to another file) is used.
+static bool WriteFresh(const std::wstring& path, const std::vector<uint8_t>& bytes, std::wstring& error) {
+    UniqueHandle file(CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+    DWORD written = 0;
+    const bool ok =
+        file && WriteFile(file.Get(), bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
+        written == bytes.size();
+    const DWORD writeError = GetLastError();
+    file.Reset();
+    if (!ok) {
+        DeleteFileW(path.c_str());
+        error = L"cannot write " + path + L" (" + Win32Error(writeError) + L")";
+    }
+    return ok;
+}
+
+bool CopyFresh(const std::wstring& source, const std::wstring& target, std::wstring& error) {
+    DWORD readError = 0;
+    const auto bytes = ReadWholeFile(source, readError);
+    if (bytes.empty()) {
+        error = L"cannot read " + source + L" (" + Win32Error(readError) + L")";
+        return false;
+    }
+    if (!DeleteFileW(target.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND) {
+        error = L"cannot replace " + target + L" (" + Win32Error(GetLastError()) + L")";
+        return false;
+    }
+    return WriteFresh(target, bytes, error);
+}
+
 std::wstring InstallModule(const std::wstring& source, const std::wstring& folder, std::wstring& error) {
     DWORD readError = 0;
     const auto bytes = ReadWholeFile(source, readError);
@@ -262,22 +293,8 @@ std::wstring InstallModule(const std::wstring& source, const std::wstring& folde
     const std::wstring name = L"lumen-dwm-" + Hex(Fnv1a(bytes)) + L".dll";
     const std::wstring path = folder + L"\\" + name;
 
-    // Make the copy fresh, so that nothing left under that name (such as a
-    // link to another file) is used.
     if (DeleteFileW(path.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND) {
-        UniqueHandle file(
-            CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
-        DWORD written = 0;
-        const bool ok = file && WriteFile(file.Get(), bytes.data(), static_cast<DWORD>(bytes.size()), &written,
-                                          nullptr) &&
-                        written == bytes.size();
-        const DWORD writeError = GetLastError();
-        file.Reset();
-        if (!ok) {
-            DeleteFileW(path.c_str());
-            error = L"cannot write " + path + L" (" + Win32Error(writeError) + L")";
-            return {};
-        }
+        if (!WriteFresh(path, bytes, error)) return {};
     } else {
         // In use, by DWM: keep it if it is a plain file with exactly these bytes.
         UniqueHandle file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,

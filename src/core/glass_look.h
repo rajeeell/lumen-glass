@@ -20,6 +20,11 @@ struct GlassLook {
     float tint = 0.2f;       // strength of the dark (or light) tint, 0 to 1
     float highlight = 0.6f;  // strength of the rim and sheen, 0 to 1
     bool lightTheme = false; // Windows' taskbar uses the light theme
+    // Flipped by the controller when the lens in DWM changes. DWM fills an
+    // effect's constants only when they change, so a backdrop it already
+    // draws keeps the old lens; a new backdrop brush makes it build the
+    // effect again, with the new one.
+    bool lensEpoch = false;
 
     bool operator==(const GlassLook&) const = default;
 };
@@ -63,6 +68,7 @@ struct GlassLayer {
     float gradientEnd = 1.0f; // Gradient: where it reaches endColor, 0 to 1 of the height
     float blur = 0.0f;        // Backdrop
     float saturation = 1.0f;  // Backdrop: 1 = unchanged, above 1 = more vivid
+    bool lensEpoch = false;   // Backdrop: GlassLook::lensEpoch; a change makes the brush anew
 
     bool operator==(const GlassLayer&) const = default;
 };
