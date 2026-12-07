@@ -10,6 +10,13 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **Tint and edge light on Alt+Tab, Task View, menus and previews.** The
+  Explorer module now also reaches Explorer's other XAML surfaces: Alt+Tab,
+  Task View, its menus (Win+X, the taskbar's) and the window previews. Their
+  acrylic takes the glass's tint, and Alt+Tab, the menus and the previews
+  get the edge light along their rounded edges. They follow the `Taskbar`
+  setting, and are restored exactly when the glass turns off. See
+  [docs/EXPLORER.md](docs/EXPLORER.md#alt-tab-task-view-menus-and-previews).
 - **Lumen Glass starts the DWM host.** When the settings ask for
   refraction, Lumen Glass starts the host through a scheduled task, so
   Windows asks for administrator rights only once, to set the task up

@@ -7,37 +7,84 @@
 using namespace lumen;
 
 TEST(TaskbarBackgroundIsRecognised) {
-    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Shapes.Rectangle", L"BackgroundFill") == Surface::Taskbar);
-    CHECK(IsSurfaceRootType(Surface::Taskbar, L"Taskbar.TaskbarFrame"));
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Shapes.Rectangle", L"BackgroundFill") == Part::Taskbar);
+    CHECK(IsPartRootType(Part::Taskbar, L"Taskbar.TaskbarFrame"));
 }
 
 TEST(StartBackgroundIsRecognised) {
-    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"AcrylicBorder") == Surface::Start);
-    CHECK(IsSurfaceRootType(Surface::Start, L"StartMenu.StartBlendedFlexFrame"));
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"AcrylicBorder") == Part::Start);
+    CHECK(IsPartRootType(Part::Start, L"StartMenu.StartBlendedFlexFrame"));
 }
 
 TEST(QuickSettingsBackgroundsAreRecognised) {
-    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"ControlCenterRegion") == Surface::QuickSettings);
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"ControlCenterRegion") == Part::QuickSettings);
     CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"MediaTransportControlsRegion") ==
-          Surface::QuickSettings);
-    CHECK(IsSurfaceRootType(Surface::QuickSettings, L"ControlCenter.ControlCenterPage"));
+          Part::QuickSettings);
+    CHECK(IsPartRootType(Part::QuickSettings, L"ControlCenter.ControlCenterPage"));
 }
 
 TEST(NotificationBackgroundsAreRecognised) {
-    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"NotificationCenterGrid") == Surface::Notifications);
-    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"CalendarCenterGrid") == Surface::Notifications);
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"NotificationCenterGrid") == Part::Notifications);
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"CalendarCenterGrid") == Part::Notifications);
     CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"ToastBackgroundBorder") ==
-          Surface::Notifications);
+          Part::Notifications);
     // The notification center and the pop-up notifications have separate roots.
-    CHECK(IsSurfaceRootType(Surface::Notifications, L"ActionCenter.NotificationCenterPage"));
-    CHECK(IsSurfaceRootType(Surface::Notifications, L"ActionCenter.ToastCenterPage"));
+    CHECK(IsPartRootType(Part::Notifications, L"ActionCenter.NotificationCenterPage"));
+    CHECK(IsPartRootType(Part::Notifications, L"ActionCenter.ToastCenterPage"));
 }
 
-TEST(OnlyTheTaskbarHidesItsOwnBackground) {
-    CHECK(!KeepsWindowsAcrylic(Surface::Taskbar));
-    CHECK(KeepsWindowsAcrylic(Surface::Start));
-    CHECK(KeepsWindowsAcrylic(Surface::QuickSettings));
-    CHECK(KeepsWindowsAcrylic(Surface::Notifications));
+TEST(ExplorersOtherSurfacesAreRecognised) {
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"BackgroundElement") == Part::AltTab);
+    CHECK(IsPartRootType(Part::AltTab, L"WindowsInternal.ComposableShell.Experiences.Switcher.AltTab"));
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"BackgroundDimmingLayer") == Part::TaskView);
+    CHECK(IsPartRootType(Part::TaskView, L"WindowsInternal.ComposableShell.Experiences.Switcher.TaskViewTimeline"));
+    // A menu's background has no name: its parent, the presenter, tells.
+    CHECK(NeedsParentType(L"Windows.UI.Xaml.Controls.Border", L""));
+    CHECK(!NeedsParentType(L"Windows.UI.Xaml.Controls.Border", L"BackgroundElement"));
+    CHECK(!NeedsParentType(L"Windows.UI.Xaml.Controls.Grid", L""));
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"",
+                              L"Windows.UI.Xaml.Controls.MenuFlyoutPresenter") == Part::Menu);
+    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L""));
+    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"", L"Windows.UI.Xaml.Controls.Grid"));
+    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"Root",
+                               L"Windows.UI.Xaml.Controls.MenuFlyoutPresenter"));
+    CHECK(IsPartRootType(Part::Menu, L"Windows.UI.Xaml.Controls.MenuFlyoutPresenter"));
+    // All in explorer.exe, with the taskbar.
+    for (const Part part : {Part::AltTab, Part::TaskView, Part::Menu, Part::TaskbarFlyout}) {
+        CHECK(SurfaceOfPart(part) == Surface::Taskbar);
+    }
+}
+
+TEST(TheTaskbarAndItsFlyoutsShareABackgroundName) {
+    // A window preview draws its background with the taskbar's own control:
+    // the ancestors tell which it is, the taskbar first.
+    const auto parts = BackgroundCandidates(L"Windows.UI.Xaml.Shapes.Rectangle", L"BackgroundFill");
+    CHECK(parts.size() == 2 && parts[0] == Part::Taskbar && parts[1] == Part::TaskbarFlyout);
+    CHECK(IsPartRootType(Part::TaskbarFlyout, L"Taskbar.FlyoutFrame"));
+    CHECK(!IsPartRootType(Part::TaskbarFlyout, L"Taskbar.TaskbarFrame"));
+    CHECK(BackgroundOf(Part::TaskbarFlyout) == Background::TintAndEdgeLight);
+    // Every other background has one candidate, the same as BackgroundCandidate.
+    CHECK(BackgroundCandidates(L"Windows.UI.Xaml.Controls.Border", L"AcrylicBorder").size() == 1);
+    CHECK(BackgroundCandidates(L"Windows.UI.Xaml.Controls.Border", L"",
+                               L"Windows.UI.Xaml.Controls.MenuFlyoutPresenter")[0] == Part::Menu);
+    CHECK(BackgroundCandidates(L"Windows.UI.Xaml.Controls.Grid", L"Nothing").empty());
+}
+
+TEST(EachPartHasItsProcessAndItsWayOfGlass) {
+    CHECK(SurfaceOfPart(Part::Taskbar) == Surface::Taskbar);
+    CHECK(SurfaceOfPart(Part::Start) == Surface::Start);
+    CHECK(SurfaceOfPart(Part::QuickSettings) == Surface::QuickSettings);
+    CHECK(SurfaceOfPart(Part::Notifications) == Surface::Notifications);
+    CHECK(BackgroundOf(Part::Taskbar) == Background::Hidden);
+    CHECK(BackgroundOf(Part::Start) == Background::UnderContent);
+    CHECK(BackgroundOf(Part::QuickSettings) == Background::UnderContent);
+    CHECK(BackgroundOf(Part::Notifications) == Background::UnderContent);
+    CHECK(BackgroundOf(Part::AltTab) == Background::TintAndEdgeLight);
+    CHECK(BackgroundOf(Part::Menu) == Background::TintAndEdgeLight);
+    CHECK(BackgroundOf(Part::TaskView) == Background::TintOnly);
+    for (const Part a : kAllParts) {
+        for (const Part b : kAllParts) CHECK((std::wstring_view(PartName(a)) == PartName(b)) == (a == b));
+    }
 }
 
 TEST(OnlyTheNotificationHostIsSandboxed) {
@@ -58,18 +105,24 @@ TEST(OtherElementsAreLeftAlone) {
     CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"AcrylicOverlay"));
     CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"AcrylicBorder"));
     CHECK(!BackgroundCandidate(L"", L""));
-    CHECK(!IsSurfaceRootType(Surface::Taskbar, L"Windows.UI.Xaml.Controls.Grid"));
-    CHECK(!IsSurfaceRootType(Surface::Taskbar, L"taskbar.taskbarframe")); // XAML type names are exact
+    CHECK(!IsPartRootType(Part::Taskbar, L"Windows.UI.Xaml.Controls.Grid"));
+    CHECK(!IsPartRootType(Part::Taskbar, L"taskbar.taskbarframe")); // XAML type names are exact
 }
 
-TEST(SurfacesDoNotShareRoots) {
-    // An element of one surface must never pass for another's.
-    const wchar_t* roots[] = {L"Taskbar.TaskbarFrame", L"StartMenu.StartBlendedFlexFrame",
-                              L"ControlCenter.ControlCenterPage", L"ActionCenter.NotificationCenterPage",
-                              L"ActionCenter.ToastCenterPage"};
+TEST(PartsDoNotShareRoots) {
+    // An element of one part must never pass for another's.
+    const wchar_t* roots[] = {L"Taskbar.TaskbarFrame",
+                              L"StartMenu.StartBlendedFlexFrame",
+                              L"ControlCenter.ControlCenterPage",
+                              L"ActionCenter.NotificationCenterPage",
+                              L"ActionCenter.ToastCenterPage",
+                              L"WindowsInternal.ComposableShell.Experiences.Switcher.AltTab",
+                              L"WindowsInternal.ComposableShell.Experiences.Switcher.TaskViewTimeline",
+                              L"Windows.UI.Xaml.Controls.MenuFlyoutPresenter",
+                              L"Taskbar.FlyoutFrame"};
     for (const wchar_t* root : roots) {
         int owners = 0;
-        for (const Surface surface : kAllSurfaces) owners += IsSurfaceRootType(surface, root) ? 1 : 0;
+        for (const Part part : kAllParts) owners += IsPartRootType(part, root) ? 1 : 0;
         CHECK(owners == 1);
     }
 }

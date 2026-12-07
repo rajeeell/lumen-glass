@@ -157,4 +157,26 @@ std::vector<GlassLayer> PanelGlassLayers(const GlassLook& input, float rasterSca
     return layers;
 }
 
+AcrylicTint ShellAcrylicTint(const GlassLook& input) {
+    const GlassLook look = Sanitize(input);
+    AcrylicTint tint;
+    const uint8_t level = look.lightTheme ? 255 : 0;
+    tint.color = {255, level, level, level};
+    tint.opacity = look.tint + (1.0f - look.tint) * kPanelExtraTint;
+    tint.luminosity = 0.0;
+    return tint;
+}
+
+std::vector<GlassLayer> EdgeLightLayers(const GlassLook& input, float rasterScale) {
+    const GlassLook look = Sanitize(input);
+    rasterScale = SafeScale(rasterScale);
+    std::vector<GlassLayer> layers;
+    if (look.highlight > 0.0f) {
+        layers.push_back(WhiteFade(kGlowAlpha * look.highlight, kGlowHeight, 1.0f));
+        layers.push_back(Line(kRimAlpha * look.highlight, rasterScale, false));
+        layers.push_back(Line(kPanelBottomRimAlpha * look.highlight, rasterScale, true));
+    }
+    return layers;
+}
+
 } // namespace lumen

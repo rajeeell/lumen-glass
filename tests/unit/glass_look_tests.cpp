@@ -275,3 +275,36 @@ TEST(TheLensEpochChangesOnlyTheBackdrop) {
         }
     }
 }
+
+TEST(ShellAcrylicTakesThePanelTint) {
+    GlassLook look; // tint 0.2
+    const AcrylicTint dark = ShellAcrylicTint(look);
+    CHECK(dark.color == (Rgba{255, 0, 0, 0}));
+    CHECK(std::fabs(dark.opacity - 0.4) < 1e-6); // 0.2 + 0.8 * 0.25, as the panels' tint layer
+    CHECK(dark.luminosity == 0.0);
+    // The same strength as the panel's tint layer.
+    const auto panel = PanelGlassLayers(look, 1.0f);
+    CHECK(panel.size() > 1 && std::abs(static_cast<int>(panel[1].color.a) -
+                                       static_cast<int>(std::lround(dark.opacity * 255.0))) <= 1);
+    look.lightTheme = true;
+    CHECK(ShellAcrylicTint(look).color == (Rgba{255, 255, 255, 255}));
+    look.tint = 1.0f;
+    CHECK(ShellAcrylicTint(look).opacity == 1.0);
+    look.tint = std::numeric_limits<float>::quiet_NaN(); // sanitized to the default
+    CHECK(std::fabs(ShellAcrylicTint(look).opacity - 0.4) < 1e-6);
+}
+
+TEST(EdgeLightCoversNoContent) {
+    GlassLook look;
+    const auto layers = EdgeLightLayers(look, 1.25f);
+    CHECK(layers.size() == 3);
+    for (const GlassLayer& layer : layers) {
+        CHECK(layer.kind != Kind::Backdrop);
+        // Only thin bands along the edges, never the full height.
+        CHECK(layer.height > 0.0f && layer.height <= 6.0f);
+        CHECK(layer.color.r == 255 && layer.color.g == 255 && layer.color.b == 255);
+    }
+    CHECK(Count(layers, Kind::Gradient) == 1);
+    look.highlight = 0.0f;
+    CHECK(EdgeLightLayers(look, 1.25f).empty());
+}

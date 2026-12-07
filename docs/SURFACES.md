@@ -75,8 +75,8 @@ once. The number of draws says nothing about how big a surface is.
   roadmap's non-goals).
 - **Most of the rest is XAML in explorer.exe.** Window previews, Alt+Tab,
   Task View and the Win+X menu belong to explorer.exe, which the Explorer
-  module is already in. Giving them its tint and edge lighting is a matter
-  of finding their backdrop elements, the way it found the taskbar's.
+  module is already in. It gives them the glass's tint and edge light (see
+  [EXPLORER.md](EXPLORER.md#alt-tab-task-view-menus-and-previews)).
 
 ## On screen
 

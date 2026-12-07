@@ -38,7 +38,7 @@ Refraction=24
 | Section | Key | Values | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `General` | `Enabled` | on/off | `1` | Master switch. `0` turns every effect off. |
-| `Surfaces` | `Taskbar` | on/off | `1` | Glass on the taskbar ([how](EXPLORER.md)) |
+| `Surfaces` | `Taskbar` | on/off | `1` | Glass on the taskbar, and a tint and edge light on Alt+Tab, Task View, Explorer's menus (Win+X) and the window previews ([how](EXPLORER.md#alt-tab-task-view-menus-and-previews)) |
 | `Surfaces` | `Start` | on/off | `1` | Glass on the Start menu and its side panel ([how](EXPLORER.md#the-start-menu)). Start is tinted a little more than the taskbar, for its small text |
 | `Surfaces` | `Flyouts` | on/off | `1` | Glass on quick settings, the notification center and pop-up notifications (context menus later) |
 | `Surfaces` | `Windows` | on/off | `1` | Glass on app title bars and frames |
