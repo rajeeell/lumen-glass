@@ -48,4 +48,11 @@ class IniDocument {
     std::vector<Entry> entries_;
 };
 
+// Sets `key` in `section` of an INI text to `value` and keeps everything else:
+// comments, other keys, their order and the line endings. Every line that sets
+// the key in that section changes. A missing key goes at the end of the
+// section, and a missing section at the end of the text.
+std::wstring SetIniValue(std::wstring_view text, std::wstring_view section, std::wstring_view key,
+                         std::wstring_view value);
+
 } // namespace lumen

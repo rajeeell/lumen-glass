@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <iterator>
 
 namespace lumen {
 
@@ -66,9 +67,43 @@ Settings SettingsFromIni(const IniDocument& ini) {
     return Sanitize(s);
 }
 
+std::wstring FormatSettingNumber(float value) {
+    if (!std::isfinite(value)) return L"0";
+    wchar_t text[64] = {};
+    std::swprintf(text, std::size(text), L"%.3f", static_cast<double>(value));
+    std::wstring result(text);
+    while (result.back() == L'0') result.pop_back();
+    if (result.back() == L'.') result.pop_back();
+    if (result == L"-0") result = L"0";
+    return result;
+}
+
+std::wstring SettingsToIniText(std::wstring_view text, const Settings& settings) {
+    bool blank = true;
+    for (const wchar_t c : text) blank = blank && (c == L' ' || c == L'\t' || c == L'\r' || c == L'\n' || c == 0xFEFF);
+    std::wstring out = blank ? DefaultSettingsText() : std::wstring(text);
+    const auto setBool = [&](const wchar_t* section, const wchar_t* key, bool value) {
+        out = SetIniValue(out, section, key, value ? L"1" : L"0");
+    };
+    const auto setNumber = [&](const wchar_t* section, const wchar_t* key, float value) {
+        out = SetIniValue(out, section, key, FormatSettingNumber(value));
+    };
+    setBool(L"General", L"Enabled", settings.enabled);
+    setBool(L"Surfaces", L"Taskbar", settings.taskbar);
+    setBool(L"Surfaces", L"Start", settings.start);
+    setBool(L"Surfaces", L"Flyouts", settings.flyouts);
+    setBool(L"Surfaces", L"Windows", settings.windows);
+    setNumber(L"Glass", L"Blur", settings.blur);
+    setNumber(L"Glass", L"Tint", settings.tint);
+    setNumber(L"Glass", L"Highlight", settings.highlight);
+    setNumber(L"Glass", L"Refraction", settings.refraction);
+    return out;
+}
+
 std::wstring DefaultSettingsText() {
     return L"; Lumen Glass settings.\r\n"
-           L"; After editing, choose \"Reload settings\" from the tray icon.\r\n"
+           L"; Click the tray icon to change these in the settings window, or edit this\r\n"
+           L"; file and choose \"Reload settings\" from the tray icon's menu.\r\n"
            L"; Documentation: https://github.com/rajeeell/lumen-glass/blob/main/docs/CONFIGURATION.md\r\n"
            L"\r\n"
            L"[General]\r\n"

@@ -21,6 +21,7 @@
 #include "controller/dwm_host_link.h"
 #include "controller/explorer_link.h"
 #include "controller/settings_store.h"
+#include "controller/settings_window.h"
 #include "controller/startup_entry.h"
 #include "controller/tray_icon.h"
 #include "core/crash_guard.h"
@@ -56,6 +57,8 @@ constexpr UINT kForegroundChanged = WM_APP + 3; // wParam: the process id of the
 constexpr UINT kLensChanged = WM_APP + 4;       // the DWM host changed the lens
 constexpr UINT_PTR kRetryTimerBase = 1; // one retry timer per surface: base + surface
 constexpr UINT_PTR kHostTimer = 64;     // while the DWM host starts
+constexpr UINT_PTR kSaveTimer = 65;     // settings changed in the window, written shortly after
+constexpr UINT kSaveDelayMs = 400;
 constexpr int kMaxRetries = 15;
 constexpr wchar_t kExplorerModuleFile[] = L"lumen-explorer.dll";
 
@@ -69,6 +72,7 @@ enum MenuCommand : UINT {
     // surface's index (6 is the taskbar, which tests rely on).
     kMenuRetryFirst,
     kMenuRetryEnd = kMenuRetryFirst + kSurfaceCount,
+    kMenuSettings = kMenuRetryEnd, // opens the settings window; also sent by a second copy
 };
 
 // Exit codes, also documented in docs/TESTING.md.
@@ -197,7 +201,13 @@ struct SurfaceState {
     HWND notify = nullptr; // where the wait posts kHostEnded
 };
 
-class Controller {
+// Whether the DWM host must read the settings again: it uses only these.
+bool SameLensSettings(const Settings& a, const Settings& b) {
+    return a.enabled == b.enabled && a.taskbar == b.taskbar && a.start == b.start && a.flyouts == b.flyouts &&
+           a.windows == b.windows && a.refraction == b.refraction;
+}
+
+class Controller final : private SettingsWindowOwner {
   public:
     // `startup` is null for test instances: only the normal copy of Lumen Glass
     // offers to start with Windows.
@@ -215,6 +225,7 @@ class Controller {
     }
 
     ~Controller() {
+        settingsWindow_.reset();
         for (SurfaceState& state : surfaces_) StopWatching(state);
         StopForegroundHook();
         if (hwnd_) DestroyWindow(hwnd_);
@@ -241,11 +252,15 @@ class Controller {
         classRegistered_ = true;
 
         // A hidden top-level window, not a message-only one: only top-level
-        // windows receive the "TaskbarCreated" broadcast.
-        if (!CreateWindowExW(WS_EX_TOOLWINDOW, kWindowClass, kProductName, WS_POPUP, 0, 0, 0, 0, nullptr,
-                             nullptr, instance_, this)) {
+        // windows receive the "TaskbarCreated" broadcast. Only the normal copy's
+        // has the product's name, which a second copy looks for.
+        if (!CreateWindowExW(WS_EX_TOOLWINDOW, kWindowClass, startup_ ? kProductName : L"Lumen Glass (test copy)",
+                             WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance_, this)) {
             return false;
         }
+        settingsWindow_ = std::make_unique<SettingsWindow>(instance_, IDI_LUMEN_GLASS,
+                                                           static_cast<SettingsWindowOwner&>(*this),
+                                                           startup_ != nullptr);
         // When elevated, let Explorer (which is not) still reach us.
         if (taskbarCreated_) ChangeWindowMessageFilterEx(hwnd_, taskbarCreated_, MSGFLT_ALLOW, nullptr);
         for (SurfaceState& state : surfaces_) state.notify = hwnd_;
@@ -258,6 +273,12 @@ class Controller {
         ApplyAll();
         UpdateHost();
         return true;
+    }
+
+    // Lets the settings window take Tab, the arrow keys and Esc. For the message loop.
+    bool HandleDialogMessage(MSG& msg) {
+        HWND window = settingsWindow_ ? settingsWindow_->Window() : nullptr;
+        return window && IsDialogMessageW(window, &msg);
     }
 
   private:
@@ -295,6 +316,11 @@ class Controller {
             lightTheme_ = ShellUsesLightTheme();
             if (HMENU menu = BuildMenu()) DestroyMenu(menu);
             tray_.ReloadImage();
+            // The settings window, every tenth time: making it is slow, and
+            // Windows' own font and drawing caches grow for the first few
+            // thousand windows a process makes before they level off.
+            if (settingsWindow_ && exerciseCount_ % 10 == 0) settingsWindow_->Exercise(settings_, StatusLine());
+            (void)SettingsToIniText(DefaultSettingsText(), settings_);
             // Reads (never writes) the startup entry, so the soak test covers that code.
             StartupEntry(ExecutablePath(), std::wstring()).Enabled();
             std::wstring guardText;
@@ -322,9 +348,11 @@ class Controller {
             // anchor point, in screen coordinates, is in wParam.
             switch (LOWORD(lParam)) {
             case WM_CONTEXTMENU:
+                ShowMenu(POINT{GET_X_LPARAM(wParam), GET_Y_LPARAM(wParam)});
+                break;
             case NIN_SELECT:
             case NIN_KEYSELECT:
-                ShowMenu(POINT{GET_X_LPARAM(wParam), GET_Y_LPARAM(wParam)});
+                OpenSettingsWindow();
                 break;
             }
             return 0;
@@ -367,7 +395,9 @@ class Controller {
         case WM_TIMER:
             if (wParam == kHostTimer && host_) {
                 host_->OnTimer();
-                tray_.SetTooltip(Tooltip());
+                ShowStatus();
+            } else if (wParam == kSaveTimer) {
+                SaveSettings();
             } else if (wParam >= kRetryTimerBase && wParam < kRetryTimerBase + std::size(surfaces_)) {
                 KillTimer(hwnd_, wParam);
                 Apply(surfaces_[wParam - kRetryTimerBase]);
@@ -377,6 +407,8 @@ class Controller {
             DestroyWindow(hwnd_);
             return 0;
         case WM_DESTROY:
+            SaveSettings(); // a change made in the window just before quitting
+            if (settingsWindow_) settingsWindow_->Close();
             for (SurfaceState& state : surfaces_) {
                 KillTimer(hwnd_, RetryTimer(state));
                 StopWatching(state);
@@ -399,19 +431,84 @@ class Controller {
         const LoadResult result = store_.Load();
         settings_ = result.settings;
         status_ = result.status;
+        saveFailed_ = false;
         if (hwnd_) {
             ApplyAll();
             UpdateHost();
         }
-        tray_.SetTooltip(Tooltip());
+        if (settingsWindow_) settingsWindow_->SetSettings(settings_);
+        ShowStatus();
     }
 
     // Starts the DWM host or has it read the settings again; it sets the
     // lens event once it has, and the glass is then made again (kLensChanged).
     void UpdateHost() {
+        hostSettings_ = settings_;
         if (!host_) return;
         host_->Update(LensWanted(settings_));
+        ShowStatus();
+    }
+
+    // --- Settings window ---------------------------------------------------
+
+    void OpenSettingsWindow() {
+        if (settingsWindow_) settingsWindow_->Show(settings_, StatusLine());
+    }
+
+    // The glass follows at once; the file is written once the slider rests.
+    void SettingsEdited(const Settings& settings) override {
+        settings_ = Sanitize(settings);
+        ApplyAll();
+        if (hwnd_) SetTimer(hwnd_, kSaveTimer, kSaveDelayMs, nullptr);
+    }
+
+    // Writes a pending change from the settings window, keeping the rest of
+    // the file as the user wrote it. The DWM host reads the file, so it is
+    // told only afterwards, and only when something it uses changed.
+    void SaveSettings() {
+        if (!hwnd_ || !KillTimer(hwnd_, kSaveTimer)) return; // nothing pending
+        std::wstring text;
+        if (!ReadTextFile(store_.FilePath(), text)) text.clear();
+        const std::wstring updated = SettingsToIniText(text, settings_);
+        saveFailed_ = updated != text && !WriteTextFileAtomically(store_.FilePath(), updated);
+        if (!saveFailed_) status_ = LoadStatus::Loaded;
+        if (!SameLensSettings(hostSettings_, settings_)) UpdateHost();
+        ShowStatus();
+    }
+
+    bool StartsWithWindows() const override { return startup_ && startup_->Enabled(); }
+
+    bool SetStartsWithWindows(bool enabled) override {
+        return startup_ && (startup_->Enabled() == enabled || startup_->SetEnabled(enabled));
+    }
+
+    void OpenSettingsFile() override {
+        SaveSettings();
+        ReloadSettings(); // writes the default file if it was deleted
+        const std::wstring& path = store_.FilePath();
+        const auto opened = reinterpret_cast<INT_PTR>(
+            ShellExecuteW(hwnd_, nullptr, path.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+        if (opened > 32) return;
+        // No program is registered for .ini files: fall back to Notepad.
+        const std::wstring quoted = L"\"" + path + L"\"";
+        ShellExecuteW(hwnd_, nullptr, L"notepad.exe", quoted.c_str(), nullptr, SW_SHOWNORMAL);
+    }
+
+    // The tooltip goes to the tray icon, and all but its first line (the
+    // product and version) under the settings window's title.
+    void ShowStatus() {
         tray_.SetTooltip(Tooltip());
+        if (settingsWindow_) settingsWindow_->SetStatus(StatusLine());
+    }
+
+    std::wstring StatusLine() const {
+        std::wstring text = Tooltip();
+        const size_t newline = text.find(L'\n');
+        text = newline == std::wstring::npos ? std::wstring() : text.substr(newline + 1);
+        for (size_t at = text.find(L'\n'); at != std::wstring::npos; at = text.find(L'\n', at)) {
+            text.replace(at, 1, L"; ");
+        }
+        return text;
     }
 
     bool SurfaceSetting(Surface surface) const {
@@ -462,7 +559,7 @@ class Controller {
             SetTimer(hwnd_, RetryTimer(state), 2000, nullptr);
         }
         UpdateForegroundHook();
-        tray_.SetTooltip(Tooltip());
+        ShowStatus();
     }
 
     // Windows suspends a sandboxed host (the notification center's) while
@@ -505,6 +602,7 @@ class Controller {
         }
         if (!settings_.enabled) return text + L"Off (turned off in settings)";
         std::vector<std::wstring> problems;
+        if (saveFailed_) problems.push_back(L"Settings could not be saved");
         for (const SurfaceState& state : surfaces_) {
             if (!state.link || !SurfaceSetting(state.surface)) continue;
             const std::wstring title = SurfaceTitle(state.surface);
@@ -529,6 +627,9 @@ class Controller {
         HMENU menu = CreatePopupMenu();
         if (!menu) return nullptr;
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Lumen Glass " LUMEN_VERSION_WSTRING);
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, kMenuSettings, L"Settings");
+        SetMenuDefaultItem(menu, kMenuSettings, FALSE);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         bool retries = false;
         for (const SurfaceState& state : surfaces_) {
@@ -570,11 +671,15 @@ class Controller {
             return;
         }
         switch (command) {
+        case kMenuSettings:
+            OpenSettingsWindow();
+            break;
         case kMenuOpenSettings:
             OpenSettingsFile();
             break;
         case kMenuReload:
             if (host_) host_->AllowPrompt(); // asks for administrator rights again if they were refused
+            SaveSettings();
             ReloadSettings();
             break;
         case kMenuAbout:
@@ -679,17 +784,7 @@ class Controller {
             MessageBoxW(hwnd_, L"Lumen Glass could not change whether it starts with Windows.", kProductName,
                         MB_OK | MB_ICONWARNING);
         }
-    }
-
-    void OpenSettingsFile() {
-        ReloadSettings(); // writes the default file if it was deleted
-        const std::wstring& path = store_.FilePath();
-        const auto opened = reinterpret_cast<INT_PTR>(
-            ShellExecuteW(hwnd_, nullptr, path.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
-        if (opened > 32) return;
-        // No program is registered for .ini files: fall back to Notepad.
-        const std::wstring quoted = L"\"" + path + L"\"";
-        ShellExecuteW(hwnd_, nullptr, L"notepad.exe", quoted.c_str(), nullptr, SW_SHOWNORMAL);
+        if (settingsWindow_) settingsWindow_->SetSettings(settings_); // shows the new state
     }
 
     void ShowAbout() {
@@ -722,6 +817,9 @@ class Controller {
     std::unique_ptr<DwmHostLink> host_;              // the normal copy's, once the window exists
     bool lensEpoch_ = false;                         // flipped each time the lens in DWM changes
     HWINEVENTHOOK foregroundHook_ = nullptr;         // see UpdateForegroundHook
+    std::unique_ptr<SettingsWindow> settingsWindow_; // the window itself exists only while open
+    Settings hostSettings_;                          // the settings the DWM host last read
+    bool saveFailed_ = false;                        // the window's last change could not be written
 };
 
 // --dump-<part>.
@@ -770,7 +868,19 @@ int Run(HINSTANCE instance) {
     const std::wstring mutexName = L"Local\\LumenGlass.Controller." + parsed.value.instance;
     UniqueHandle mutex(CreateMutexW(nullptr, FALSE, mutexName.c_str()));
     if (!mutex) return kExitStartupFailed;
-    if (GetLastError() == ERROR_ALREADY_EXISTS) return kExitAlreadyRunning;
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        // Started again while running (a shortcut, the Start menu): show the
+        // settings of the copy that runs.
+        if (parsed.value.instance == L"default") {
+            if (HWND running = FindWindowW(kWindowClass, kProductName)) {
+                DWORD pid = 0;
+                GetWindowThreadProcessId(running, &pid);
+                AllowSetForegroundWindow(pid);
+                PostMessageW(running, WM_COMMAND, kMenuSettings, 0);
+            }
+        }
+        return kExitAlreadyRunning;
+    }
 
     // ShellExecute (Open settings file) expects COM on the calling thread.
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -789,6 +899,7 @@ int Run(HINSTANCE instance) {
             MSG msg;
             BOOL got;
             while ((got = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
+                if (controller.HandleDialogMessage(msg)) continue;
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }

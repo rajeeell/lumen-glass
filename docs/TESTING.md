@@ -45,7 +45,8 @@ running. It:
 2. checks that a second copy with the same instance name exits with code 3;
 3. checks that a bad argument exits with code 2;
 4. drives the controller 3,000 times through every code path that allocates
-   (settings reload, menu building, icon loading), while rewriting
+   (settings reload, menu building, icon loading, and every tenth time
+   making, drawing and closing the settings window without showing it), while rewriting
    `settings.ini` with valid, broken, random, empty, UTF-16, oversized and
    missing files, and pretending Explorer restarted;
 5. **fails if private memory, kernel handles, GDI objects or USER objects keep

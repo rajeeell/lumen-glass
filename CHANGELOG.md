@@ -10,6 +10,15 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **A settings window.** Click the tray icon (or choose **Settings**, or run
+  `lumen-glass.exe` again) to open it: switches for the master switch and
+  each part of the shell, sliders for blur, tint, edge light and refraction,
+  **Start with Windows**, **Reset to defaults** and **Open settings file**.
+  Changes show at once and are written to `settings.ini` without touching
+  its comments or other lines. It follows the dark or light mode and the
+  accent color, and is made of standard controls, so the keyboard and
+  screen readers work. See
+  [docs/CONFIGURATION.md](docs/CONFIGURATION.md#the-settings-window).
 - **Tint and edge light on Alt+Tab, Task View, menus and previews.** The
   Explorer module now also reaches Explorer's other XAML surfaces: Alt+Tab,
   Task View, its menus (Win+X, the taskbar's) and the window previews. Their
