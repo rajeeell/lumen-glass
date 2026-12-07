@@ -6,7 +6,7 @@ by tests on every pull request, not by hand.
 ```powershell
 ctest --preset release            # everything
 ctest --preset release -L unit    # unit tests only (under a second)
-ctest --preset release -L soak    # soak test only (about 15 seconds)
+ctest --preset release -L soak    # soak test only (about 30 seconds)
 ```
 
 Use `--preset debug` to add heap leak checks, and `--preset asan` (after
@@ -49,8 +49,13 @@ running. It:
    `settings.ini` with valid, broken, random, empty, UTF-16, oversized and
    missing files, and pretending Explorer restarted;
 5. **fails if private memory, kernel handles, GDI objects or USER objects keep
-   growing.** It compares the second half of the run with the first, because a
-   real leak grows steadily while caches level off;
+   growing.** After a warm-up, it samples five times, each time with the same
+   settings file just loaded and once private memory has held still for two
+   seconds, and fits a line through the samples: a real leak grows steadily
+   with the cycles, while caches level off. The wait matters because the
+   controller's segment heap gives freed pages back to Windows about a second
+   after they are freed, so memory measured right after a busy burst can
+   include a few hundred KB that is already free;
 6. **fails if the controller uses CPU while idle** (more than 5 ms per second)
    **or uses more than 25 MB** of private memory;
 7. closes the controller and requires exit code 0. In Debug builds the
@@ -67,7 +72,7 @@ build\Release\lumen_soak.exe build\Release\lumen-glass.exe --cycles 100000 --idl
 | `--cycles` | 3000 | Exercise cycles |
 | `--idle-seconds` | 10 | Length of the idle measurement |
 | `--max-private-mb` | 25 | Private memory ceiling |
-| `--max-growth-kb` | 64 | Allowed private memory growth over the second half |
+| `--max-growth-kb` | 64 | Allowed private memory growth after the warm-up (fitted trend) |
 
 ### Under AddressSanitizer
 
