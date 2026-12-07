@@ -53,6 +53,8 @@ std::optional<Part> BackgroundCandidate(std::wstring_view type, std::wstring_vie
     if (type == kBorder && name == L"BackgroundDimmingLayer") return Part::TaskView;
     // A menu's acrylic: the unnamed Border at the root of the presenter's template.
     if (type == kBorder && name.empty() && parentType == kMenuPresenter) return Part::Menu;
+    // A jump list's rounded acrylic, under its list of items.
+    if (type == kBorder && name == L"JumpListRestyledAcrylic") return Part::JumpList;
     return std::nullopt;
 }
 
@@ -76,6 +78,8 @@ bool IsPartRootType(Part part, std::wstring_view type) {
         return type == kMenuPresenter;
     case Part::TaskbarFlyout:
         return type == L"Taskbar.FlyoutFrame";
+    case Part::JumpList:
+        return type == L"JumpViewUI.TaskbarJumpListFrame";
     }
     return false;
 }
@@ -87,6 +91,7 @@ Surface SurfaceOfPart(Part part) {
     case Part::QuickSettings:
         return Surface::QuickSettings;
     case Part::Notifications:
+    case Part::JumpList:
         return Surface::Notifications;
     case Part::Taskbar:
     case Part::AltTab:
@@ -109,6 +114,7 @@ Background BackgroundOf(Part part) {
     case Part::AltTab:
     case Part::Menu:
     case Part::TaskbarFlyout:
+    case Part::JumpList:
         return Background::TintAndEdgeLight;
     case Part::TaskView:
         return Background::TintOnly;
@@ -134,6 +140,8 @@ const wchar_t* PartName(Part part) {
         return L"menu";
     case Part::TaskbarFlyout:
         return L"taskbar-flyout";
+    case Part::JumpList:
+        return L"jump-list";
     }
     return L"";
 }

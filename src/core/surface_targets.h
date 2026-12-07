@@ -20,8 +20,8 @@ enum class Surface {
     Taskbar,       // in explorer.exe
     Start,         // the Start menu, in StartMenuExperienceHost.exe
     QuickSettings, // quick settings and its media card, in ShellHost.exe
-    Notifications, // the notification center, calendar and pop-up
-                   // notifications, in ShellExperienceHost.exe
+    Notifications, // the notification center, calendar, pop-up notifications
+                   // and the taskbar's jump lists, in ShellExperienceHost.exe
 };
 
 inline constexpr Surface kAllSurfaces[] = {Surface::Taskbar, Surface::Start, Surface::QuickSettings,
@@ -39,10 +39,12 @@ enum class Part {
     TaskView,      // Task View's full-screen backdrop, in explorer.exe
     Menu,          // XAML menus in explorer.exe: the Win+X menu, the taskbar's menus
     TaskbarFlyout, // the taskbar's window previews (and its other flyouts drawn the same way)
+    JumpList,      // the taskbar's jump lists, in ShellExperienceHost.exe
 };
 
 inline constexpr Part kAllParts[] = {Part::Taskbar, Part::Start,    Part::QuickSettings, Part::Notifications,
-                                     Part::AltTab,  Part::TaskView, Part::Menu,          Part::TaskbarFlyout};
+                                     Part::AltTab,  Part::TaskView, Part::Menu,          Part::TaskbarFlyout,
+                                     Part::JumpList};
 
 // How the glass takes the place of a part's own background.
 enum class Background {
@@ -57,7 +59,8 @@ enum class Background {
     // the acrylic takes the glass's tint, and the edge light is drawn over
     // the content, clipped to the rounded corners (Alt+Tab, menus). For a
     // filled shape (the taskbar's flyouts), the light goes on its parent,
-    // which holds only background layers.
+    // which holds only background layers. A Border with no child (jump
+    // lists) takes the light itself, under the content beside it.
     TintAndEdgeLight,
     // The acrylic fills the screen: it takes the glass's tint only (Task View).
     TintOnly,

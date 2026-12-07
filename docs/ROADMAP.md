@@ -39,6 +39,7 @@ feedback; open an issue to discuss anything here.
         band narrows on small surfaces)
   - [x] Tint and edge lighting on the XAML surfaces in Explorer: window
         previews, Alt+Tab, Task View and the Win+X menu
+  - [x] Tint and edge lighting on jump lists
   - [ ] Widgets (WinUI 3 in its own process; refraction through its own
         blur kernel)
   - [ ] Context menus: the XAML ones in Explorer (the Win+X menu and the

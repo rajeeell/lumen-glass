@@ -70,6 +70,18 @@ TEST(TheTaskbarAndItsFlyoutsShareABackgroundName) {
     CHECK(BackgroundCandidates(L"Windows.UI.Xaml.Controls.Grid", L"Nothing").empty());
 }
 
+TEST(JumpListsAreFoundInTheNotificationsHost) {
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"JumpListRestyledAcrylic") == Part::JumpList);
+    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"JumpListRestyledAcrylic"));
+    // Its other acrylic is collapsed, and has no rounded corners.
+    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"SystemItemsAcrylic"));
+    CHECK(IsPartRootType(Part::JumpList, L"JumpViewUI.TaskbarJumpListFrame"));
+    CHECK(!IsPartRootType(Part::Notifications, L"JumpViewUI.TaskbarJumpListFrame"));
+    CHECK(SurfaceOfPart(Part::JumpList) == Surface::Notifications);
+    CHECK(BackgroundOf(Part::JumpList) == Background::TintAndEdgeLight);
+    CHECK(std::wstring_view(PartName(Part::JumpList)) == L"jump-list");
+}
+
 TEST(EachPartHasItsProcessAndItsWayOfGlass) {
     CHECK(SurfaceOfPart(Part::Taskbar) == Surface::Taskbar);
     CHECK(SurfaceOfPart(Part::Start) == Surface::Start);

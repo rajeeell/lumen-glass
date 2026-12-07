@@ -233,7 +233,7 @@ SettingsWindow::SettingsWindow(HINSTANCE instance, int iconResource, SettingsWin
         {0, L"Where"},
         {kTaskbar, L"Taskbar", L"Also Alt+Tab, Task View, menus and window previews"},
         {kStart, L"Start menu"},
-        {kFlyouts, L"Quick settings and notifications"},
+        {kFlyouts, L"Quick settings and notifications", L"Also the taskbar's jump lists"},
         {0, L"Look"},
         {kBlur, L"Blur", L"How much what is behind the glass is frosted", true, 30},
         {kTint, L"Tint", L"Keeps text on the glass readable", true, 100},
