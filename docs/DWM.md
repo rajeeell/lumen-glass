@@ -31,7 +31,10 @@ end of the band, so the squeeze is strongest at the rim and the backdrop never
 folds over. The band is 1.6 times as wide as the shift (at least 4 DIPs), red
 bends 8 % less and blue 8 % more, and the rim light fades in as `t³`,
 strongest where the edge faces up. The `Refraction` setting gives the shift in
-DIPs (14 by default). The shader will port this arithmetic as it is.
+DIPs (14 by default). On a small glass the band is at most a quarter of its
+shorter side (half of half), and the shift narrows in proportion, so a jump
+list or a menu bends only at its rim; larger panels are unchanged. The
+shader uses the same arithmetic.
 
 To judge or tune the lens without DWM, `lumen_refraction_preview` (built with
 the tests) draws it over a picture:
@@ -546,6 +549,10 @@ the first 24 exactly. `--uninstall` removed the task and the copies.
   than the lens bends and blue from a little further (`--dispersion`, a
   share of the bend), so edges pick up a faint fringe. It costs two more
   blurs, only for pixels in the band.
+- **Narrower on small glass.** The band is at most half of the glass's
+  shorter half-size, measured in the kernel from the rectangle it blurs, and
+  the bend narrows with it (`kMaxBandShare`). Without it, a jump list about
+  35 texels tall was bent across its whole height.
 - **Round corners for the bend.** The bend follows a rounded rectangle whose
   corners are at least as round as the band is wide. Around the glass's own
   tight corners the bend's direction turned at once along the corner's

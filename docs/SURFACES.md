@@ -96,10 +96,11 @@ backdrop bends along the edges and rounded corners of:
 Widgets' kernel carried the lens too. Its board's dark tint hides most of
 the bend.
 
-One problem to fix: on small surfaces the band is too wide. A jump list is
-about 35 texels tall, so a 24-texel band from each edge covers all of it,
-and the whole menu ripples instead of only its rim. The band should shrink
-with the surface, for example to a share of its shorter side.
+On small surfaces the band was too wide. A jump list is about 35 texels
+tall, so a 24-texel band from each edge covered all of it, and the whole
+menu rippled instead of only its rim. The band is now at most a quarter of
+the glass's shorter side, and the bend narrows with it
+([DWM.md](DWM.md#the-lens-as-built)).
 
 GPU time with the lens on all these surfaces was within the measurement's
 noise. It was 29.45% without the lens and 28.42% with it, under the

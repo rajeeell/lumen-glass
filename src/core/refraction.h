@@ -20,6 +20,12 @@ struct Lens {
     float light = 0.0f;      // strength of the edge light, 0 to 1
 };
 
+// The band is at most this share of half the glass's shorter side, so on a
+// small glass (a jump list, a menu) only the rim bends, not all of it. The
+// shift shrinks with the band, which keeps the squeeze's shape. The DWM
+// shader (lens_kernel.hlsl) uses the same share.
+inline constexpr float kMaxBevelShare = 0.5f;
+
 // The lens for the Refraction setting (DIPs, 0 to 40) at a display scale
 // (1.25 at 125 %) and Highlight (0 to 1). Refraction 0 gives no bending.
 Lens LensFromSettings(float refraction, float highlight, float rasterScale);
@@ -35,7 +41,8 @@ struct LensSample {
 // corner `radius`: where to read the backdrop, and the edge light. In the
 // middle of the glass, and outside it, the backdrop is read where the pixel
 // is and there is no light. Near the edge it is read further out, along the
-// outward normal, as light bends through the rim of thick glass.
+// outward normal, as light bends through the rim of thick glass. On a glass
+// too small for the band, band and shift narrow together (kMaxBevelShare).
 LensSample LensAt(float px, float py, const RectF& shape, float radius, const Lens& lens);
 
 } // namespace lumen

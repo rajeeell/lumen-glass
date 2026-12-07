@@ -35,8 +35,8 @@ feedback; open an issue to discuss anything here.
   - [ ] Refraction on every surface drawn with the shell's acrylic: the
         volume pop-up, Search, jump lists, the Win+X menu, Alt+Tab, Task
         View and window previews (drawn in the lens trial; Lumen Glass
-        starts the DWM host, which turns it on from the settings; next, the
-        band narrows on small surfaces)
+        starts the DWM host, which turns it on from the settings, and the band
+        narrows on small surfaces)
   - [x] Tint and edge lighting on the XAML surfaces in Explorer: window
         previews, Alt+Tab, Task View and the Win+X menu
   - [x] Tint and edge lighting on jump lists

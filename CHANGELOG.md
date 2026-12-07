@@ -10,6 +10,10 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Added
 
+- **Refraction bends only the rim of small panels.** On a jump list, a menu
+  or the volume pop-up the band that bends was as wide as the panel, so all
+  of it rippled. The band is now at most a quarter of the panel's shorter
+  side, and the bend narrows with it; larger panels look as before.
 - **Tint and edge light on jump lists.** Right-click a taskbar button: the
   jump list now takes the glass's tint and edge light, like the menus. It
   follows the quick settings and notifications switch.

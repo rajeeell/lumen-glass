@@ -51,6 +51,11 @@ cbuffer Constants : register(b0) { float4 g_tapInfos[128]; };
 
 static const float kLensMarker = 7477.0;
 
+// The band is at most this share of half the glass's shorter side, and the
+// bend narrows with it, so on a small glass only the rim bends
+// (kMaxBevelShare in core/refraction.h).
+static const float kMaxBandShare = 0.5;
+
 static const int kSamplerAddressing = 0; // no suffix
 static const int kMirror = 1;            // MM
 static const int kClamp = 2;             // CC
@@ -153,11 +158,14 @@ struct LensPoint {
 // round as the band is wide: around a tighter corner the direction would
 // turn at once along the corner's diagonal and leave a crease there. In the
 // glass's corner outside that rounder shape the bend is at its strongest.
+// On a small glass the band and the bend narrow together (kMaxBandShare).
 LensPoint LensAt(float2 uv0, float2 texel, float4 rect, LensShape shape) {
-    const float band = max(shape.band, 1.0);
     const float2 size = max(rect.zw - rect.xy, texel) / texel; // the glass's size in texels
     const float2 halfSize = max(size * 0.5 - shape.inset, 1.0);
     const float smallest = min(halfSize.x, halfSize.y);
+    const float fullBand = max(shape.band, 1.0);
+    const float band = max(min(fullBand, smallest * kMaxBandShare), 1.0);
+    const float bend = shape.bend * band / fullBand;
     const float radius = min(shape.radius, smallest);
     const float round = min(max(radius, band), smallest);
     const float2 p = (uv0 - (rect.xy + rect.zw) * 0.5) / texel; // texels from the centre
@@ -171,7 +179,7 @@ LensPoint LensAt(float2 uv0, float2 texel, float4 rect, LensShape shape) {
     at.normal = gradient / max(length(gradient), 1e-4);
     const float rounded = max(-RoundedRectDistance(p, halfSize, round), 0.0);
     at.t = saturate(1.0 - rounded / band) * (at.inside > 0.0 ? 1.0 : 0.0);
-    at.shift = at.normal * (shape.bend * at.t * at.t) * texel;
+    at.shift = at.normal * (bend * at.t * at.t) * texel;
     return at;
 }
 
