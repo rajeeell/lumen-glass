@@ -34,11 +34,9 @@ and frees everything it used when it closes.
 To edit the file by hand instead, choose **Open settings file**, save your
 changes, then choose **Reload settings** from the tray icon's menu.
 
-> **Pre-release note:** in the current development builds, `Enabled`,
-> `Taskbar`, `Start`, `Blur`, `Tint` and `Highlight` work: they give the
-> taskbar and Start menu glass. The other settings are read but take effect
-> in later releases; see
-> the [roadmap](ROADMAP.md).
+> **Preview note:** every setting works except `Windows` (glass on app
+> windows), which is read but takes effect in a later release; see the
+> [roadmap](ROADMAP.md).
 
 ## Settings
 
@@ -65,7 +63,7 @@ Refraction=24
 | `Surfaces` | `Taskbar` | on/off | `1` | Glass on the taskbar, and a tint and edge light on Alt+Tab, Task View, Explorer's menus (Win+X) and the window previews ([how](EXPLORER.md#alt-tab-task-view-menus-and-previews)) |
 | `Surfaces` | `Start` | on/off | `1` | Glass on the Start menu and its side panel ([how](EXPLORER.md#the-start-menu)). Start is tinted a little more than the taskbar, for its small text |
 | `Surfaces` | `Flyouts` | on/off | `1` | Glass on quick settings, the notification center, pop-up notifications and the taskbar's jump lists |
-| `Surfaces` | `Windows` | on/off | `1` | Glass on app title bars and frames |
+| `Surfaces` | `Windows` | on/off | `1` | Glass on app title bars and frames (not yet: a later release) |
 | `Glass` | `Blur` | 0 to 30 | `8` | How frosted the glass is (the blur's standard deviation, in DIPs). `0` is clear glass |
 | `Glass` | `Tint` | 0 to 100 | `20` | How much the glass darkens what is behind it (lightens it in the light theme), so icons and text stay readable |
 | `Glass` | `Highlight` | 0 to 100 | `60` | Brightness of the light on the glass: the bright top edge, the glow under it and the sheen. `0` turns it off |
