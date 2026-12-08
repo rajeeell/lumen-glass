@@ -17,7 +17,7 @@ $match = Select-String -Path CMakeLists.txt -Pattern 'project\(LumenGlass VERSIO
 if (-not $match) { throw 'Run this from the repository root (no version found in CMakeLists.txt).' }
 $version = $match.Matches[0].Groups[1].Value
 
-$files = 'lumen-glass.exe', 'lumen-explorer.dll'
+$files = 'lumen-glass.exe', 'lumen-explorer.dll', 'lumen-dwm-host.exe', 'lumen-dwm.dll'
 foreach ($file in $files) {
     if (-not (Test-Path (Join-Path $BuildDir $file))) { throw "$file not found in $BuildDir. Build the release preset first." }
 }
@@ -35,23 +35,41 @@ Lumen Glass $version (preview)
 https://github.com/rajeeell/lumen-glass
 
 WHAT IT DOES
-This preview makes the Windows 11 taskbar's background see-through, so the
-blur behind it shows. The full glass effect (refraction and a bright rim),
-Start, flyouts and app windows come in later versions.
+Lumen Glass gives the Windows 11 shell a glass look: the taskbar, Start,
+quick settings, the notification center, pop-up notifications, Alt+Tab,
+Task View, the Win+X and taskbar menus, jump lists and window previews.
+What is behind them shows through frosted and tinted, with light along the
+edges, following light and dark mode. With refraction on, the glass edge
+bends what is behind it. App windows and File Explorer's menus are not
+covered yet.
+
+Needs Windows 11, 64-bit.
 
 HOW TO USE
-1. Keep lumen-glass.exe and lumen-explorer.dll together in one folder.
+1. Keep all four files together in one folder: lumen-glass.exe,
+   lumen-explorer.dll, lumen-dwm-host.exe and lumen-dwm.dll.
 2. Double-click lumen-glass.exe. A tray icon appears (it may be under the ^
-   arrow next to the clock) and the taskbar turns see-through.
-3. To turn it off, right-click the tray icon and choose Quit. The taskbar
+   arrow next to the clock) and the shell turns to glass.
+3. Click the tray icon to open the settings: a switch for each part of the
+   shell, sliders for blur, tint, edge light and refraction, and Start with
+   Windows. Changes show at once.
+4. To turn it off, right-click the tray icon and choose Quit. Everything
    goes back to exactly how Windows draws it.
 
-No administrator rights are needed. Lumen Glass does not start with Windows
-yet: run it again after you sign in.
+REFRACTION AND ADMINISTRATOR RIGHTS
+Refraction is drawn inside Windows' compositor (dwm.exe), by
+lumen-dwm-host.exe. The first time, Windows asks for administrator rights
+once, to set up a task that runs it from %ProgramData%\LumenGlass. After
+that it starts without asking, until you update Lumen Glass. When
+refraction turns on, the screen goes dark for about a second while Windows
+restarts its compositor. On each new Windows build, the host downloads that
+build's symbols for dwmcore.dll from Microsoft's symbol server, once.
+Everything else works without administrator rights: set Refraction to 0 to
+skip this part.
 
 SETTINGS
-%APPDATA%\LumenGlass\settings.ini. Open it from the tray icon, edit, then
-choose "Reload settings". Documentation:
+Click the tray icon. The settings are kept in
+%APPDATA%\LumenGlass\settings.ini. Documentation:
 https://github.com/rajeeell/lumen-glass/blob/main/docs/CONFIGURATION.md
 
 WINDOWS SMARTSCREEN
@@ -60,9 +78,13 @@ publisher. Choose "More info", then "Run anyway". You can check the download
 against the .sha256 file published with the release.
 
 REMOVING IT
-Quit it from the tray icon, delete this folder, and delete
-%APPDATA%\LumenGlass if you want to remove the settings too. Nothing else is
-installed.
+1. If you turned on Start with Windows, turn it off in the settings.
+2. Quit Lumen Glass from the tray icon.
+3. If refraction was ever on, run "lumen-dwm-host.exe --uninstall" from an
+   administrator command prompt in this folder. It removes the task and the
+   copies in %ProgramData%\LumenGlass; delete that folder afterwards to
+   remove its log and symbols too.
+4. Delete this folder, and %APPDATA%\LumenGlass to remove the settings.
 
 LICENSE
 Apache License 2.0, see LICENSE.txt. Lumen Glass is an independent project,

@@ -3,10 +3,12 @@
 Liquid-glass style transparency for the whole Windows 11 desktop: the taskbar,
 the Start menu, system flyouts and app windows.
 
-> **Status: preview.** The taskbar, Start menu, quick settings and
-> notification center have glass: frosted, tinted and lit at the edge,
-> following light and dark mode. Edge refraction, context menus and app
-> windows are still being built; see the [roadmap](docs/ROADMAP.md).
+> **Status: preview.** The taskbar, Start menu, quick settings, the
+> notification center, Alt+Tab, Task View, the shell's menus, jump lists and
+> window previews have glass: frosted, tinted and lit at the edge, following
+> light and dark mode, with edge refraction drawn in the compositor. App
+> windows and File Explorer's menus are not covered yet; see the
+> [roadmap](docs/ROADMAP.md).
 
 ## Try it
 
@@ -15,17 +17,20 @@ the Start menu, system flyouts and app windows.
    there is one, or the *Artifacts* of any
    [CI run](https://github.com/rajeeell/lumen-glass/actions/workflows/ci.yml),
    or [build it yourself](docs/BUILDING.md).
-2. Keep `lumen-glass.exe` and `lumen-explorer.dll` together in one folder and
-   run `lumen-glass.exe`. A tray icon appears and the taskbar and Start
-   menu turn to glass. Click the tray icon (or run `lumen-glass.exe` again)
+2. Keep the four files (`lumen-glass.exe`, `lumen-explorer.dll`,
+   `lumen-dwm-host.exe` and `lumen-dwm.dll`) together in one folder and run
+   `lumen-glass.exe`. A tray icon appears and the shell turns to glass. Click the tray icon (or run `lumen-glass.exe` again)
    to open the settings: switches for each part of the shell, sliders for
    blur, tint, edge light and refraction, and **Start with Windows**.
    Changes show at once.
 3. Right-click the tray icon and choose **Quit** to turn it off. The taskbar
    goes back to exactly how Windows draws it.
 
-No installer and no administrator rights are needed. The program is not
-code-signed yet, so Windows SmartScreen may warn about an unknown publisher.
+There is no installer. Only refraction needs administrator rights: the
+first time, Windows asks once, to set up the task that runs it
+([why](docs/DWM.md#how-lumen-glass-starts-the-host)); set `Refraction` to 0
+to do without. The program is not code-signed yet, so Windows SmartScreen
+may warn about an unknown publisher.
 
 ## What it does
 
@@ -34,8 +39,9 @@ Lumen Glass replaces Windows' flat backgrounds with glass that blurs and
 
 | Surface | How |
 | --- | --- |
-| App windows (title bars, frames, and apps that use Mica or Acrylic) | A glass renderer inside the Windows compositor (`dwm.exe`) |
-| Taskbar, Start menu, quick settings, notification center, context menus | A module in the shell's own processes that puts glass under their content (working today on all but context menus) |
+| Taskbar, Start menu, quick settings, notification center, Alt+Tab, Task View, the shell's menus, jump lists, window previews | A module in the shell's own processes that puts glass under their content |
+| Edge refraction on the shell | A lens inside the Windows compositor (`dwm.exe`) that bends the backdrop along the glass's edge |
+| App windows (title bars, frames, and apps that use Mica or Acrylic) | Planned: the same compositor renderer ([roadmap](docs/ROADMAP.md)) |
 
 **What it can't do:** most apps paint their own solid backgrounds, so on app
 windows the glass shows in the title bar and frame, not across the whole app.
@@ -56,8 +62,8 @@ No tool can change how an app draws its own content.
 ## Requirements
 
 - Windows 11
-- For the glass renderer, when it arrives: administrator rights, to load it
-  into `dwm.exe`. The taskbar glass needs none.
+- For refraction: administrator rights once, to set up the task that loads
+  the lens into `dwm.exe`. The rest of the glass needs none.
 
 > **Heads-up:** Lumen Glass modifies running Windows processes. Windows updates
 > can change their internals; Lumen Glass checks the build before hooking and

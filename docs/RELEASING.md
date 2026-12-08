@@ -58,5 +58,7 @@ uploads the packaged folder; find it under *Artifacts* on the run's page.
 - **Code signing.** Without it, Windows SmartScreen warns that the program
   is from an unknown publisher. The README in the zip explains how to run
   it anyway.
-- **An installer and automatic updates.** The zip is the whole program;
-  nothing is installed.
+- **An installer and automatic updates.** The zip is the whole program.
+  The one thing set up outside its folder is the DWM host's task and its
+  copy in `%ProgramData%\LumenGlass`, made the first time refraction is on
+  and removed by `lumen-dwm-host --uninstall` (see the README in the zip).
