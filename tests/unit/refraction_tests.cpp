@@ -86,6 +86,26 @@ TEST(ShiftFadesInwardWithoutFolding) {
     CHECK(previousShift == 0.0f); // past the band: flat
 }
 
+TEST(SmallGlassBendsOnlyItsRim) {
+    const Lens lens = TestLens(); // a band of 16, shift 10
+    // 24 tall: the band may take a quarter of that, 6, and the shift
+    // narrows with it to 10 * 6 / 16.
+    const RectF small{0.0f, 0.0f, 200.0f, 24.0f};
+    const float edge = 0.0f + 1e-3f;
+    CHECK(std::fabs((edge - LensAt(100.0f, edge, small, 4.0f, lens).green.y) - 10.0f * 6.0f / 16.0f) < 0.01f);
+    CHECK(Same(LensAt(100.0f, 6.5f, small, 4.0f, lens).green, 100.0f, 6.5f));  // past the band
+    CHECK(Same(LensAt(100.0f, 12.0f, small, 4.0f, lens).green, 100.0f, 12.0f)); // the middle
+    // Still never folds.
+    float previousRead = -1e9f;
+    for (float y = 0.25f; y < 12.0f; y += 0.25f) {
+        const float read = LensAt(100.0f, y, small, 4.0f, lens).green.y;
+        CHECK(read > previousRead);
+        previousRead = read;
+    }
+    // A glass big enough keeps the full band.
+    CHECK(LensAt(100.0f, 15.0f, kShape, kRadius, lens).green.y < 15.0f);
+}
+
 TEST(BlueBendsMostAndRedLeast) {
     const Lens lens = TestLens();
     const LensSample s = LensAt(100.0f, 1.0f, kShape, kRadius, lens);

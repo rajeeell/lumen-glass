@@ -36,9 +36,15 @@ Lens LensFromSettings(float refraction, float highlight, float rasterScale) {
 LensSample LensAt(float px, float py, const RectF& shape, float radius, const Lens& lens) {
     LensSample sample;
     sample.red = sample.green = sample.blue = Vec2{px, py};
-    const float strength = Finite(lens.strength, 0.0f);
-    const float bevel = Finite(lens.bevel, 0.0f);
+    float strength = Finite(lens.strength, 0.0f);
+    float bevel = Finite(lens.bevel, 0.0f);
     if (!(strength > 0.0f) || !(bevel > 0.0f) || shape.Empty()) return sample;
+    // A small glass: a narrower band, and a gentler shift with it.
+    const float widest = kMaxBevelShare * std::min(shape.Width(), shape.Height()) * 0.5f;
+    if (bevel > widest) {
+        strength *= widest / bevel;
+        bevel = widest;
+    }
 
     Vec2 n;
     const float d = RoundedRectDistance(px, py, shape, radius, &n);
