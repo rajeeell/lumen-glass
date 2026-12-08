@@ -32,18 +32,23 @@ feedback; open an issue to discuss anything here.
       with its own crash guard
 - [ ] The rest of the shell, so the glass is the same everywhere (which
       surface takes which route: [SURFACES.md](SURFACES.md))
-  - [ ] Refraction on every surface drawn with the shell's acrylic: the
-        volume pop-up, Search, jump lists, the Win+X menu, Alt+Tab, Task
-        View and window previews (drawn in the lens trial; Lumen Glass
-        starts the DWM host, which turns it on from the settings, and the band
-        narrows on small surfaces)
+  - [x] Refraction on the shell's acrylic, from the settings: Start,
+        quick settings, the notification center, the volume pop-up, the
+        Win+X menu, Alt+Tab and Task View, checked live with the lens on
+        and off; the band narrows on small surfaces
+  - [ ] Refraction still to check: window previews, and Search. Jump
+        lists blur so strongly that nothing behind them shows, so their
+        bend cannot be seen
   - [x] Tint and edge lighting on the XAML surfaces in Explorer: window
         previews, Alt+Tab, Task View and the Win+X menu
   - [x] Tint and edge lighting on jump lists
-  - [ ] Widgets (WinUI 3 in its own process; refraction through its own
-        blur kernel)
-  - [ ] Context menus: the XAML ones in Explorer (the Win+X menu and the
-        taskbar's menus are done; File Explorer's are still to check)
+  - [ ] WinUI 3 surfaces, which the Explorer module cannot reach (it works
+        with Windows' own XAML): File Explorer's context menus (drawn in
+        `Microsoft.UI.Content.PopupWindowSiteBridge` windows in
+        explorer.exe) and Widgets (its own process; refraction through its
+        own blur kernel)
+  - [x] Context menus in the shell's XAML: the Win+X menu and the
+        taskbar's menus
 
 ## 0.3 — App windows
 
