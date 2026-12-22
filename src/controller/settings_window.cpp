@@ -29,6 +29,10 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"LumenGlass.Settings";
 constexpr wchar_t kTitle[] = L"Lumen Glass";
+// The window opens by itself on the very first start, so it says how to come back.
+constexpr wchar_t kHint[] =
+    L"You can close this window; the glass stays on. To open it again, click the Lumen Glass icon near the clock "
+    L"(it may be behind the ^ arrow). To turn everything off, right-click the icon and choose Quit.";
 constexpr UINT_PTR kControlSubclass = 1;
 
 // DWM window attributes that older SDKs do not name.
@@ -576,6 +580,8 @@ void SettingsWindow::Layout() {
     headerTitle_ = {left + Scale(46), y, right, y + Scale(32)};
     headerStatus_ = {left + Scale(46), y + Scale(30), right, y + Scale(48)};
     y += Scale(60);
+    hint_ = {left, y, right, y + TextHeight(dc, captionFont_, kHint, right - left)};
+    y = hint_.bottom + Scale(14);
     bool afterCard = false;
     for (Item& item : items_) {
         if (!item.id) {
@@ -711,6 +717,7 @@ void SettingsWindow::Paint(HDC target) {
     const std::wstring status = L"Version " LUMEN_VERSION_WSTRING + (status_.empty() ? L"" : L"  \x00B7  " + status_);
     DrawTextIn(dc, captionFont_, colors_.secondary, status.c_str(), Shifted(headerStatus_, dy),
                DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    DrawTextIn(dc, captionFont_, colors_.secondary, kHint, Shifted(hint_, dy), DT_WORDBREAK);
     for (const Item& item : items_) {
         if (!item.id) {
             DrawTextIn(dc, strongFont_, colors_.text, item.title, Shifted(item.titleRect, dy),

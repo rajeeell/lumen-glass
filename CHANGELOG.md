@@ -8,6 +8,23 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-23
+
+The first public release: glass on the taskbar, Start, quick settings,
+notifications, Alt+Tab, Task View, the shell's menus and File Explorer's tabs
+and address bar. Versions 0.1.0 and 0.1.1 were only tested, never published;
+their sections in the changelog list everything it does.
+
+### Added
+
+- The settings open by themselves on the very first start, and say how to open
+  them again and how to quit.
+
+### Fixed
+
+- The guide in the zip still described the removed edge light, and not File
+  Explorer's glass.
+
 ## [0.1.1] - 2026-12-23
 
 ### Added
@@ -89,6 +106,7 @@ The first preview of Lumen Glass.
 - The program is not code-signed, so Windows SmartScreen warns about an
   unknown publisher.
 
-[Unreleased]: https://github.com/rajeeell/lumen-glass/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/rajeeell/lumen-glass/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/rajeeell/lumen-glass/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/rajeeell/lumen-glass/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/rajeeell/lumen-glass/releases/tag/v0.1.0
