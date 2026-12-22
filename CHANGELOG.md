@@ -18,6 +18,11 @@ Until 1.0.0, minor versions may contain breaking changes.
   by default: it loads Lumen Glass into the process that also runs the touch
   keyboard.
 
+### Changed
+
+- The tint on Start, quick settings, notifications and the other pop-ups is
+  lighter, closer to the taskbar's: 28% instead of 40% at the default `Tint`.
+
 ### Fixed
 
 - The tint on Alt+Tab, Task View, menus, window previews and jump lists

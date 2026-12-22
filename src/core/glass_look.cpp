@@ -24,7 +24,7 @@ constexpr float kSaturation = 1.5f;
 
 // Panels hold text, so their tint is stronger: this much of what the tint
 // setting leaves clear is tinted too.
-constexpr float kPanelExtraTint = 0.25f;
+constexpr float kPanelExtraTint = 0.1f;
 
 GlassLayer Backdrop(const GlassLook& look) {
     GlassLayer backdrop;

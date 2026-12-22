@@ -179,7 +179,7 @@ layers:
 | Layer | What it is |
 | --- | --- |
 | Backdrop | The blurred desktop, blurred again by `Blur` and made more vivid (saturation 1.5) |
-| Tint | As on the taskbar but stronger (a quarter of the way from `Tint` to opaque), because Start shows small text over busy wallpapers |
+| Tint | As on the taskbar but stronger (a tenth of the way from `Tint` to opaque), because Start shows small text over busy wallpapers |
 
 The recipe is `PanelGlassLayers` in
 [`src/core/glass_look.cpp`](../src/core/glass_look.cpp), unit tested like the

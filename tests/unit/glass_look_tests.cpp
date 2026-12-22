@@ -192,7 +192,7 @@ TEST(ShellAcrylicTakesThePanelTint) {
     GlassLook look; // tint 0.2
     const AcrylicTint dark = ShellAcrylicTint(look);
     CHECK(dark.color == (Rgba{255, 0, 0, 0}));
-    CHECK(std::fabs(dark.luminosity - 0.4) < 1e-6); // 0.2 + 0.8 * 0.25, as the panels' tint layer
+    CHECK(std::fabs(dark.luminosity - 0.28) < 1e-6); // 0.2 + 0.8 * 0.1, as the panels' tint layer
     CHECK(dark.opacity == 0.0);                     // would only turn the glass grey
     // The same strength as the panel's tint layer.
     const auto panel = PanelGlassLayers(look);
@@ -203,5 +203,5 @@ TEST(ShellAcrylicTakesThePanelTint) {
     look.tint = 1.0f;
     CHECK(ShellAcrylicTint(look).luminosity == 1.0);
     look.tint = std::numeric_limits<float>::quiet_NaN(); // sanitized to the default
-    CHECK(std::fabs(ShellAcrylicTint(look).luminosity - 0.4) < 1e-6);
+    CHECK(std::fabs(ShellAcrylicTint(look).luminosity - 0.28) < 1e-6);
 }
