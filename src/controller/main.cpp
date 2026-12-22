@@ -295,6 +295,9 @@ class Controller final : private SettingsWindowOwner {
 
         tray_.Show(hwnd_, Tooltip()); // may fail if Explorer is not running yet; retried on TaskbarCreated
         ApplyAll();
+        // The very first start: show where everything is, before Windows asks
+        // for administrator rights for the refraction.
+        if (startup_ && status_ == LoadStatus::CreatedDefault) OpenSettingsWindow();
         UpdateHost();
         return true;
     }

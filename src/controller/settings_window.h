@@ -141,7 +141,7 @@ class SettingsWindow {
     std::vector<Item> items_;
     HWND resetButton_ = nullptr;
     HWND openButton_ = nullptr;
-    RECT headerIcon_{}, headerTitle_{}, headerStatus_{};
+    RECT headerIcon_{}, headerTitle_{}, headerStatus_{}, hint_{};
     int contentHeight_ = 0;
     int scrollY_ = 0;
     HWND lastFocus_ = nullptr;

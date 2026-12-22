@@ -12,15 +12,16 @@ Glass runs.
 ## The settings window
 
 Click the tray icon, choose **Settings** from its menu, or run
-`lumen-glass.exe` again while it runs. The window has:
+`lumen-glass.exe` again while it runs. The very first time Lumen Glass runs
+(when there is no settings file yet), it opens by itself. The window has:
 
 - **Glass**, the master switch (`Enabled`). The other settings are greyed
   out while it is off.
 - **Where**: Taskbar (with Alt+Tab, Task View, menus and window previews),
   Start menu, quick settings and notifications (with jump lists), and File
   Explorer.
-- **Look**: sliders for Blur, Tint and Refraction. Clicking a slider moves it to that point; the arrow keys,
-  Page Up, Page Down, Home and End work too.
+- **Look**: sliders for Blur, Tint and Refraction. Clicking a slider moves it
+  to that point; the arrow keys, Page Up, Page Down, Home and End work too.
 - **Start with Windows** (only in the normal copy, not one started with
   `--instance`).
 - **Reset to defaults** and **Open settings file**.

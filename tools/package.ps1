@@ -38,23 +38,30 @@ WHAT IT DOES
 Lumen Glass gives the Windows 11 shell a glass look: the taskbar, Start,
 quick settings, the notification center, pop-up notifications, Alt+Tab,
 Task View, the Win+X and taskbar menus, jump lists and window previews.
-What is behind them shows through frosted and tinted, with light along the
-edges, following light and dark mode. With refraction on, the glass edge
-bends what is behind it. App windows and File Explorer's menus are not
-covered yet.
+What is behind them shows through frosted and tinted, following light and
+dark mode. With refraction on, the glass edge bends what is behind it.
+File Explorer's tabs and address bar get Windows' own frosted look while
+you use the window. Other app windows and File Explorer's right-click menus
+stay as they are.
+
+The glass turns off while battery saver is on or Windows' transparency
+effects are off, and comes back by itself.
 
 Needs Windows 11, 64-bit.
 
 HOW TO USE
 1. Keep all four files together in one folder: lumen-glass.exe,
    lumen-explorer.dll, lumen-dwm-host.exe and lumen-dwm.dll.
-2. Double-click lumen-glass.exe. A tray icon appears (it may be under the ^
-   arrow next to the clock) and the shell turns to glass.
-3. Click the tray icon to open the settings: a switch for each part of the
-   shell, sliders for blur, tint, edge light and refraction, and Start with
-   Windows. Changes show at once.
-4. To turn it off, right-click the tray icon and choose Quit. Everything
-   goes back to exactly how Windows draws it.
+2. Double-click lumen-glass.exe. The shell turns to glass, and the first
+   time the settings open: a switch for each part of the shell, sliders for
+   blur, tint and refraction, and Start with Windows. Changes show at once.
+3. The first time, Windows also asks for administrator rights, for the
+   refraction (see below).
+4. You can close the settings; the glass stays on. To open them again, click
+   the Lumen Glass icon near the clock (it may be behind the ^ arrow), or
+   double-click lumen-glass.exe again.
+5. To turn it off, right-click that icon and choose Quit. Everything goes
+   back to exactly how Windows draws it.
 
 REFRACTION AND ADMINISTRATOR RIGHTS
 Refraction is drawn inside Windows' compositor (dwm.exe), by
@@ -65,10 +72,10 @@ refraction turns on, the screen goes dark for about a second while Windows
 restarts its compositor. On each new Windows build, the host downloads that
 build's symbols for dwmcore.dll from Microsoft's symbol server, once.
 Everything else works without administrator rights: set Refraction to 0 to
-skip this part.
+skip this part. If you answer No, the rest of the glass still works.
 
 SETTINGS
-Click the tray icon. The settings are kept in
+Click the icon near the clock. The settings are kept in
 %APPDATA%\LumenGlass\settings.ini. Documentation:
 https://github.com/rajeeell/lumen-glass/blob/main/docs/CONFIGURATION.md
 
@@ -79,7 +86,7 @@ against the .sha256 file published with the release.
 
 REMOVING IT
 1. If you turned on Start with Windows, turn it off in the settings.
-2. Quit Lumen Glass from the tray icon.
+2. Right-click the icon near the clock and choose Quit.
 3. If refraction was ever on, run "lumen-dwm-host.exe --uninstall" from an
    administrator command prompt in this folder. It removes the task and the
    copies in %ProgramData%\LumenGlass; delete that folder afterwards to

@@ -12,18 +12,17 @@ the Start menu, system flyouts and File Explorer.
 
 ## Try it
 
-1. Get a build: a release from the
-   [Releases page](https://github.com/rajeeell/lumen-glass/releases) once
-   there is one, or the *Artifacts* of any
-   [CI run](https://github.com/rajeeell/lumen-glass/actions/workflows/ci.yml),
-   or [build it yourself](docs/BUILDING.md).
+1. Download the zip from the
+   [Releases page](https://github.com/rajeeell/lumen-glass/releases) and
+   extract it, or [build it yourself](docs/BUILDING.md).
 2. Keep the four files (`lumen-glass.exe`, `lumen-explorer.dll`,
    `lumen-dwm-host.exe` and `lumen-dwm.dll`) together in one folder and run
-   `lumen-glass.exe`. A tray icon appears and the shell turns to glass. Click the tray icon (or run `lumen-glass.exe` again)
-   to open the settings: switches for each part of the shell, sliders for
-   blur, tint and refraction, and **Start with Windows**.
-   Changes show at once.
-3. Right-click the tray icon and choose **Quit** to turn it off. The taskbar
+   `lumen-glass.exe`. The shell turns to glass, and the first time the
+   settings open: switches for each part of the shell, sliders for blur, tint
+   and refraction, and **Start with Windows**. Changes show at once. To open
+   them again, click the Lumen Glass icon near the clock (it may be behind the
+   `^` arrow) or run `lumen-glass.exe` again.
+3. Right-click that icon and choose **Quit** to turn it off. The taskbar
    goes back to exactly how Windows draws it.
 
 There is no installer. Only refraction needs administrator rights: the
