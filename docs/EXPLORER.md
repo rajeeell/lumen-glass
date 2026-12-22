@@ -315,7 +315,9 @@ build 26300). `src/controller/file_explorer_glass.*` asks for acrylic (type 3)
 there instead, with `DwmSetWindowAttribute` on each `CabinetWClass` window.
 That works from another process, so nothing is loaded into File Explorer and
 the controller keeps a hook only for windows coming to the front, to reach
-new ones. Off, and on quit, every window gets its own type back.
+new ones. File Explorer sets its own type while a window opens, after it came
+to the front, so the controller looks again every 150 ms for 3 s. Off, and on
+quit, every window gets its own type back.
 
 - The acrylic is Windows' own and much frostier than the taskbar's glass
   (about twice as strong a blur as Start's), so the lens leaves it alone.

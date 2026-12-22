@@ -24,9 +24,13 @@ class FileExplorerGlass {
     // the material they had.
     void Set(bool on);
 
-    // While on, call this with each window that comes to the front: a new
-    // File Explorer window gets glass, and one that lost it gets it again.
-    void OnForeground(HWND window) const;
+    // Whether glass is on and this is a File Explorer window. A window sets
+    // its own material while it opens, some time after it came to the front,
+    // so the caller then calls Refresh a few times.
+    bool Covers(HWND window) const;
+
+    // While on, gives glass to every File Explorer window that has none.
+    void Refresh() const;
 
     bool On() const { return on_; }
 

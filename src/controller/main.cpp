@@ -60,6 +60,9 @@ constexpr UINT_PTR kRetryTimerBase = 1; // one retry timer per surface: base + s
 constexpr UINT_PTR kHostTimer = 64;     // while the DWM host starts
 constexpr UINT_PTR kSaveTimer = 65;     // settings changed in the window, written shortly after
 constexpr UINT kSaveDelayMs = 400;
+constexpr UINT_PTR kFileExplorerTimer = 66; // while a File Explorer window may still be opening
+constexpr UINT kFileExplorerTickMs = 150;
+constexpr int kFileExplorerTicks = 20;
 constexpr int kMaxRetries = 15;
 constexpr wchar_t kExplorerModuleFile[] = L"lumen-explorer.dll";
 
@@ -402,7 +405,11 @@ class Controller final : private SettingsWindowOwner {
             if (host_) host_->Update(LensWanted(settings_));
             return 0;
         case kForegroundChanged:
-            fileExplorer_.OnForeground(reinterpret_cast<HWND>(lParam));
+            if (fileExplorer_.Covers(reinterpret_cast<HWND>(lParam))) {
+                fileExplorer_.Refresh();
+                fileExplorerTicks_ = kFileExplorerTicks;
+                SetTimer(hwnd_, kFileExplorerTimer, kFileExplorerTickMs, nullptr);
+            }
             // A sandboxed surface may be out of reach. If the window is that
             // surface's host's, the surface just opened and its host is
             // awake: try again now.
@@ -437,6 +444,9 @@ class Controller final : private SettingsWindowOwner {
                 ShowStatus();
             } else if (wParam == kSaveTimer) {
                 SaveSettings();
+            } else if (wParam == kFileExplorerTimer) {
+                fileExplorer_.Refresh();
+                if (--fileExplorerTicks_ <= 0) KillTimer(hwnd_, kFileExplorerTimer);
             } else if (wParam >= kRetryTimerBase && wParam < kRetryTimerBase + std::size(surfaces_)) {
                 KillTimer(hwnd_, wParam);
                 Apply(surfaces_[wParam - kRetryTimerBase]);
@@ -872,6 +882,7 @@ class Controller final : private SettingsWindowOwner {
     bool batterySaver_ = BatterySaverIsOn();
     HPOWERNOTIFY powerNotice_ = nullptr;
     FileExplorerGlass fileExplorer_;
+    int fileExplorerTicks_ = 0; // left of kFileExplorerTimer
     SurfaceState surfaces_[std::size(kAllSurfaces)]; // indexed by Surface
     std::unique_ptr<DwmHostLink> host_;              // the normal copy's, once the window exists
     bool lensEpoch_ = false;                         // flipped each time the lens in DWM changes

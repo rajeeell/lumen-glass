@@ -39,16 +39,15 @@ template <typename Action> void ForEachWindow(Action action) {
 } // namespace
 
 void FileExplorerGlass::Set(bool on) {
-    if (on) {
-        ForEachWindow([this](HWND window) { Give(window); });
-    } else if (on_) {
-        ForEachWindow([this](HWND window) { TakeBack(window); });
-    }
+    if (!on && on_) ForEachWindow([this](HWND window) { TakeBack(window); });
     on_ = on;
+    Refresh();
 }
 
-void FileExplorerGlass::OnForeground(HWND window) const {
-    if (on_ && IsFileExplorer(window)) Give(window);
+bool FileExplorerGlass::Covers(HWND window) const { return on_ && IsFileExplorer(window); }
+
+void FileExplorerGlass::Refresh() const {
+    if (on_) ForEachWindow([this](HWND window) { Give(window); });
 }
 
 void FileExplorerGlass::Give(HWND window) const {
