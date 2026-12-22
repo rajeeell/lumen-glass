@@ -4,9 +4,10 @@ Liquid-glass style transparency for the whole Windows 11 desktop: the taskbar,
 the Start menu, system flyouts and File Explorer.
 
 > **Status: preview.** The taskbar, Start menu, quick settings, the
-> notification center, Alt+Tab, Task View, the shell's menus, jump lists and
-> window previews have glass: frosted and tinted, following light and dark
-> mode, with edge refraction drawn in the compositor. File Explorer has
+> notification center, Alt+Tab, Task View, the shell's menus, jump lists,
+> window previews and the volume and brightness bar have glass: frosted and
+> tinted, following light and dark mode, with edge refraction drawn in the
+> compositor. The emoji panel can have it too. File Explorer has
 > Windows' own acrylic behind its tabs and address bar. Its menus and other
 > apps are not covered; see the [roadmap](docs/ROADMAP.md).
 
@@ -45,7 +46,8 @@ Lumen Glass replaces Windows' flat backgrounds with glass that blurs and
 
 | Surface | How |
 | --- | --- |
-| Taskbar, Start menu, quick settings, notification center, Alt+Tab, Task View, the shell's menus, jump lists, window previews | A module in the shell's own processes that puts glass under their content |
+| Taskbar, Start menu, quick settings, notification center, Alt+Tab, Task View, the shell's menus, jump lists, window previews, the volume and brightness bar | A module in the shell's own processes that puts glass under their content |
+| Emoji panel and clipboard history (off by default) | The same module, loaded into the process that also runs the touch keyboard, only once you turn it on |
 | Edge refraction on the shell | A lens inside the Windows compositor (`dwm.exe`) that bends the backdrop along the glass's edge |
 | File Explorer (tabs and address bar) | Windows' own acrylic, asked for from outside: frostier than the rest, no refraction, and grey while another window is active |
 

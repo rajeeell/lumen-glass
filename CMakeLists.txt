@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 cmake_minimum_required(VERSION 3.25)
-project(LumenGlass VERSION 0.1.2 LANGUAGES CXX RC ASM_MASM)
+project(LumenGlass VERSION 0.1.3 LANGUAGES CXX RC ASM_MASM)
 
 if(NOT WIN32 OR NOT MSVC)
   message(FATAL_ERROR "Lumen Glass builds on Windows with MSVC (Visual Studio or its Build Tools).")
