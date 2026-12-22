@@ -97,8 +97,10 @@ TEST(PanelBackdropComesFirstAndFillsThePanel) {
     const auto layers = PanelGlassLayers(look);
     CHECK(!layers.empty());
     CHECK(layers[0].kind == Kind::Backdrop);
-    CHECK(layers[0].blur == 12.0f);
+    CHECK(std::fabs(std::hypot(layers[0].blur, 11.03f) - 12.0f) < 1e-3f); // on top of Windows' own blur
     CHECK(Count(layers, Kind::Backdrop) == 1);
+    look.blur = 11.0f;
+    CHECK(PanelGlassLayers(look)[0].blur == 0.0f);
 }
 
 TEST(PanelsAreTintedMoreThanTheTaskbar) {
@@ -192,16 +194,16 @@ TEST(ShellAcrylicTakesThePanelTint) {
     GlassLook look; // tint 0.2
     const AcrylicTint dark = ShellAcrylicTint(look);
     CHECK(dark.color == (Rgba{255, 0, 0, 0}));
-    CHECK(std::fabs(dark.opacity - 0.4) < 1e-6); // 0.2 + 0.8 * 0.25, as the panels' tint layer
-    CHECK(dark.luminosity == 0.0);
+    CHECK(std::fabs(dark.luminosity - 0.28) < 1e-6); // 0.2 + 0.8 * 0.1, as the panels' tint layer
+    CHECK(dark.opacity == 0.0);                     // would only turn the glass grey
     // The same strength as the panel's tint layer.
     const auto panel = PanelGlassLayers(look);
     CHECK(panel.size() > 1 && std::abs(static_cast<int>(panel[1].color.a) -
-                                       static_cast<int>(std::lround(dark.opacity * 255.0))) <= 1);
+                                       static_cast<int>(std::lround(dark.luminosity * 255.0))) <= 1);
     look.lightTheme = true;
     CHECK(ShellAcrylicTint(look).color == (Rgba{255, 255, 255, 255}));
     look.tint = 1.0f;
-    CHECK(ShellAcrylicTint(look).opacity == 1.0);
+    CHECK(ShellAcrylicTint(look).luminosity == 1.0);
     look.tint = std::numeric_limits<float>::quiet_NaN(); // sanitized to the default
-    CHECK(std::fabs(ShellAcrylicTint(look).opacity - 0.4) < 1e-6);
+    CHECK(std::fabs(ShellAcrylicTint(look).luminosity - 0.28) < 1e-6);
 }

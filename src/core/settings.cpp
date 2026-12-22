@@ -59,6 +59,7 @@ Settings SettingsFromIni(const IniDocument& ini) {
     readBool(L"Surfaces", L"Start", s.start);
     readBool(L"Surfaces", L"Flyouts", s.flyouts);
     readBool(L"Surfaces", L"FileExplorer", s.fileExplorer);
+    readBool(L"Surfaces", L"EmojiPanel", s.emojiPanel);
     readFloat(L"Glass", L"Blur", s.blur);
     readFloat(L"Glass", L"Tint", s.tint);
     readFloat(L"Glass", L"Refraction", s.refraction);
@@ -91,6 +92,7 @@ std::wstring SettingsToIniText(std::wstring_view text, const Settings& settings)
     setBool(L"Surfaces", L"Start", settings.start);
     setBool(L"Surfaces", L"Flyouts", settings.flyouts);
     setBool(L"Surfaces", L"FileExplorer", settings.fileExplorer);
+    setBool(L"Surfaces", L"EmojiPanel", settings.emojiPanel);
     setNumber(L"Glass", L"Blur", settings.blur);
     setNumber(L"Glass", L"Tint", settings.tint);
     setNumber(L"Glass", L"Refraction", settings.refraction);
@@ -115,6 +117,9 @@ std::wstring DefaultSettingsText() {
            L"Flyouts=1\r\n"
            L"; The tabs and address bar of File Explorer.\r\n"
            L"FileExplorer=1\r\n"
+           L"; The emoji panel and clipboard history. Off by default: Windows runs them in\r\n"
+           L"; the same process as the touch keyboard, and this loads Lumen Glass into it.\r\n"
+           L"EmojiPanel=0\r\n"
            L"\r\n"
            L"[Glass]\r\n"
            L"; Frosting of what is behind the glass (0 to 30).\r\n"

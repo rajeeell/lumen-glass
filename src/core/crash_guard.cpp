@@ -76,6 +76,8 @@ const wchar_t* GuardSection(Surface surface) {
         return L"QuickSettings";
     case Surface::Notifications:
         return L"Notifications";
+    case Surface::EmojiPanel:
+        return L"EmojiPanel";
     }
     return L"Unknown";
 }

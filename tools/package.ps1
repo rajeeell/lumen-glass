@@ -37,12 +37,18 @@ https://github.com/rajeeell/lumen-glass
 WHAT IT DOES
 Lumen Glass gives the Windows 11 shell a glass look: the taskbar, Start,
 quick settings, the notification center, pop-up notifications, Alt+Tab,
-Task View, the Win+X and taskbar menus, jump lists and window previews.
+Task View, the Win+X and taskbar menus, jump lists, window previews and the
+volume and brightness bar.
 What is behind them shows through frosted and tinted, following light and
 dark mode. With refraction on, the glass edge bends what is behind it.
 File Explorer's tabs and address bar get Windows' own frosted look while
 you use the window. Other app windows and File Explorer's right-click menus
 stay as they are.
+
+The emoji panel (Win+.) and clipboard history (Win+V) can have the glass
+too. That is off until you turn it on in the settings, because it loads
+Lumen Glass into the Windows process that also runs the touch keyboard. It
+changes only the background there and does not read what you type or copy.
 
 The glass turns off while battery saver is on or Windows' transparency
 effects are off, and comes back by itself.

@@ -24,7 +24,10 @@ constexpr float kSaturation = 1.5f;
 
 // Panels hold text, so their tint is stronger: this much of what the tint
 // setting leaves clear is tinted too.
-constexpr float kPanelExtraTint = 0.25f;
+constexpr float kPanelExtraTint = 0.1f;
+
+// The blur of Windows' own acrylic in the shell (Win+Tab), measured in DIPs.
+constexpr float kShellBlur = 11.03f;
 
 GlassLayer Backdrop(const GlassLook& look) {
     GlassLayer backdrop;
@@ -97,6 +100,10 @@ std::vector<GlassLayer> PanelGlassLayers(const GlassLook& input) {
 
     std::vector<GlassLayer> layers;
     layers.push_back(Backdrop(look));
+    // Windows' acrylic has blurred it once already (see kShellBlur): only add
+    // what is missing, so a panel is as frosted as the taskbar. Blurs add up
+    // as squares.
+    layers.back().blur = std::sqrt(std::max(0.0f, look.blur * look.blur - kShellBlur * kShellBlur));
     layers.push_back(Tint(look, look.tint + (1.0f - look.tint) * kPanelExtraTint));
     return layers;
 }
@@ -106,8 +113,11 @@ AcrylicTint ShellAcrylicTint(const GlassLook& input) {
     AcrylicTint tint;
     const uint8_t level = look.lightTheme ? 255 : 0;
     tint.color = {255, level, level, level};
-    tint.opacity = look.tint + (1.0f - look.tint) * kPanelExtraTint;
-    tint.luminosity = 0.0;
+    // The acrylic's tint layer only takes colour away: black there turns what
+    // is behind grey and leaves it as bright. Its luminosity layer darkens (or
+    // lightens) it, and with black or white that equals a plain layer of it.
+    tint.opacity = 0.0;
+    tint.luminosity = look.tint + (1.0f - look.tint) * kPanelExtraTint;
     return tint;
 }
 

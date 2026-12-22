@@ -8,6 +8,30 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-23
+
+### Added
+
+- The bar that shows the volume, brightness, mute and airplane mode keys has
+  the glass's tint, like the window previews. It follows the Taskbar switch.
+- The emoji panel (Win+.) and clipboard history (Win+V) can have it too. Off
+  by default: it loads Lumen Glass into the process that also runs the touch
+  keyboard.
+
+### Changed
+
+- Start, quick settings and notifications are clearer: what is behind them
+  is no longer blurred twice, by Windows and again by `Blur`. A `Blur` above
+  11 still makes them frostier.
+- The tint on Start, quick settings, notifications and the other pop-ups is
+  lighter, closer to the taskbar's: 28% instead of 40% at the default `Tint`.
+
+### Fixed
+
+- The tint on Alt+Tab, Task View, menus, window previews and jump lists
+  darkens the glass (lightens it in the light theme), as on Start. It only
+  turned the colours behind it grey.
+
 ## [0.1.2] - 2026-12-23
 
 The first public release: glass on the taskbar, Start, quick settings,
@@ -106,7 +130,8 @@ The first preview of Lumen Glass.
 - The program is not code-signed, so Windows SmartScreen warns about an
   unknown publisher.
 
-[Unreleased]: https://github.com/rajeeell/lumen-glass/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/rajeeell/lumen-glass/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/rajeeell/lumen-glass/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/rajeeell/lumen-glass/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/rajeeell/lumen-glass/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/rajeeell/lumen-glass/releases/tag/v0.1.0

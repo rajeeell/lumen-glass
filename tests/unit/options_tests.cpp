@@ -53,6 +53,7 @@ TEST(ToolOptionsAreRead) {
     CHECK(ParseCommandLine({L"--dump-start"}).value.dump == Surface::Start);
     CHECK(ParseCommandLine({L"--dump-quick-settings"}).value.dump == Surface::QuickSettings);
     CHECK(ParseCommandLine({L"--dump-notifications"}).value.dump == Surface::Notifications);
+    CHECK(ParseCommandLine({L"--dump-emoji-panel"}).value.dump == Surface::EmojiPanel);
     CHECK(!ParseCommandLine({L"--dump-flyouts"}).error.empty());
     CHECK(!ParseCommandLine({L"--dump-"}).error.empty());
     CHECK(ParseCommandLine({L"--no-explorer"}).value.noExplorer);

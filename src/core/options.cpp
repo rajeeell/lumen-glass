@@ -67,8 +67,8 @@ std::wstring_view CommandLineHelp() {
            L"  --instance <name>      Run a separate copy, used by the tests. Default: default\n"
            L"  --no-explorer          Leave the shell alone (used by the tests)\n"
            L"  --dump-<part>          Write the element tree of a part of the shell to a file,\n"
-           L"                         then exit. <part>: taskbar, start, quick-settings or\n"
-           L"                         notifications. Open that part first.\n"
+           L"                         then exit. <part>: taskbar, start, quick-settings,\n"
+           L"                         notifications or emoji-panel. Open that part first.\n"
            L"  --help                 Show this text";
 }
 

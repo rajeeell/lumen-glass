@@ -24,7 +24,7 @@ LensPlan PlanLens(const Settings& raw, const std::vector<float>& rawScales) {
     const Settings settings = Sanitize(raw);
     LensPlan plan;
     const bool taskbar = settings.taskbar && settings.blur > 0.0f;
-    const bool shell = settings.start || settings.flyouts;
+    const bool shell = settings.start || settings.flyouts || settings.emojiPanel;
     if (!settings.enabled || settings.refraction <= 0.0f || (!taskbar && !shell)) return plan;
 
     std::vector<float> scales;

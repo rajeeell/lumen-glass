@@ -76,7 +76,7 @@ std::vector<GlassLayer> PanelGlassLayers(const GlassLook& look);
 
 // The tint given to Windows' own acrylic on a surface where nothing can go
 // between the acrylic and its content (Alt+Tab, menus, Task View): the same
-// strength as a panel's tint layer, with the acrylic's luminosity layer off.
+// strength as a panel's tint layer, given to the acrylic's luminosity layer.
 struct AcrylicTint {
     Rgba color;              // opaque: the acrylic's TintColor
     double opacity = 0.0;    // TintOpacity
