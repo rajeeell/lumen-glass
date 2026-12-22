@@ -36,6 +36,20 @@ bool ReadValue(const wchar_t* key, DWORD flags, std::vector<uint8_t>& data) {
     return true;
 }
 
+// The command in the Run key, or empty.
+std::wstring ReadCommand() {
+    std::vector<uint8_t> bytes;
+    // Either string type, read as stored; RegGetValueW null-terminates it.
+    if (!ReadValue(kRunKey, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, bytes)) return {};
+    const auto* text = reinterpret_cast<const wchar_t*>(bytes.data());
+    return std::wstring(text, wcsnlen(text, bytes.size() / sizeof(wchar_t)));
+}
+
+bool WriteCommand(const std::wstring& command) {
+    const DWORD bytes = static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t));
+    return RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, kValueName, REG_SZ, command.c_str(), bytes) == ERROR_SUCCESS;
+}
+
 bool DeleteValue(const wchar_t* key) {
     const LSTATUS status = RegDeleteKeyValueW(HKEY_CURRENT_USER, key, kValueName);
     return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND;
@@ -47,12 +61,7 @@ StartupEntry::StartupEntry(std::wstring executable, std::wstring configDir)
     : executable_(std::move(executable)), configDir_(std::move(configDir)) {}
 
 bool StartupEntry::Enabled() const {
-    std::vector<uint8_t> bytes;
-    // Either string type, read as stored; RegGetValueW null-terminates it.
-    if (!ReadValue(kRunKey, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, bytes)) return false;
-    const auto* text = reinterpret_cast<const wchar_t*>(bytes.data());
-    const std::wstring command(text, wcsnlen(text, bytes.size() / sizeof(wchar_t)));
-    if (!StartupCommandRunsExecutable(command, executable_)) return false;
+    if (!StartupCommandRunsExecutable(ReadCommand(), executable_)) return false;
     std::vector<uint8_t> approved;
     if (ReadValue(kApprovedKey, RRF_RT_REG_BINARY, approved) && StartupDisabledByUser(approved)) return false;
     return true;
@@ -66,12 +75,12 @@ bool StartupEntry::SetEnabled(bool enabled) const {
         return removed;
     }
     if (executable_.empty()) return false;
-    const std::wstring command = StartupCommand(executable_, configDir_);
-    const DWORD bytes = static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t));
-    if (RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, kValueName, REG_SZ, command.c_str(), bytes) != ERROR_SUCCESS) {
-        return false;
-    }
-    return DeleteValue(kApprovedKey);
+    return WriteCommand(StartupCommand(executable_, configDir_)) && DeleteValue(kApprovedKey);
+}
+
+void StartupEntry::Follow() const {
+    if (!configDir_.empty() || !StartupCommandRunsAnotherCopy(ReadCommand(), executable_)) return;
+    WriteCommand(StartupCommand(executable_, configDir_)); // if it fails, the menu shows it unchecked
 }
 
 } // namespace lumen

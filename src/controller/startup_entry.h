@@ -23,6 +23,11 @@ class StartupEntry {
     // choice made in Task Manager, since the user just asked for it.
     bool SetEnabled(bool enabled) const;
 
+    // If the entry starts another copy of the program (an older version in its
+    // own folder), makes it start this one. A choice made in Task Manager
+    // stays. Does nothing without an entry, or for a portable copy.
+    void Follow() const;
+
   private:
     std::wstring executable_;
     std::wstring configDir_;

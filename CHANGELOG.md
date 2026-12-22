@@ -8,6 +8,12 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Start with Windows** follows a new version in another folder: start it
+  once, and it is the one that starts when you sign in. Windows kept starting
+  the old one.
+
 ## [0.1.3] - 2026-12-23
 
 ### Added

@@ -98,8 +98,9 @@ have Lumen Glass start when you sign in; choose it again to stop. It adds a
 administrator rights, and it shows up in Task Manager's *Startup apps* page,
 where you can turn it off too.
 
-- The entry starts the copy of `lumen-glass.exe` you turned it on from. If
-  you move the program, the menu shows it unchecked: turn it on again.
+- The entry starts the copy of `lumen-glass.exe` you ran last. When you put a
+  new version in another folder, or move the program, start it once and the
+  entry follows. A choice made in Task Manager stays.
 - A copy started with `--config-dir` (a portable copy) starts with the same
   settings folder.
 - Turning it on from the menu also clears a "disabled" choice made in Task

@@ -13,7 +13,12 @@
 #   2. turning it on clears a "disabled" choice made in Task Manager;
 #   3. turning it off removes the entry;
 #   4. doing it again leaves nothing behind;
-#   5. lumen-glass.exe exits with code 0 (in Debug builds: no leaks).
+#   5. lumen-glass.exe exits with code 0 (in Debug builds: no leaks);
+#   6. a normal copy takes over the entry of a copy in another folder, and
+#      keeps a "disabled" choice made in Task Manager;
+#   7. the entry of a portable copy (--config-dir) stays as it is.
+#
+# Steps 6 and 7 read your own settings.ini, without touching the shell.
 #
 # Usage: powershell -ExecutionPolicy Bypass -File tests\live\start_with_windows.ps1 -Dir build\Debug
 
@@ -67,6 +72,21 @@ try {
   $p.WaitForExit(10000) | Out-Null
   "[5] exit code $($p.ExitCode)"
   Check ($p.ExitCode -eq 0) 'the Debug controller did not exit cleanly (4 = leak)'
+
+  $old = '"C:\Old version\lumen-glass.exe"'; $portable = $old + ' --config-dir "C:\Old version"'
+  foreach ($case in @(@(6, $old, ('"' + $Exe + '"')), @(7, $portable, $portable))) {
+    New-ItemProperty -Path $run -Name LumenGlass -Value $case[1] -Force | Out-Null
+    New-ItemProperty -Path $approved -Name LumenGlass -PropertyType Binary -Value ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) -Force | Out-Null
+    $p = Start-Process $Exe -ArgumentList '--no-explorer' -PassThru
+    Start-Sleep 3
+    "[$($case[0])] Run was $($case[1]), is $(Get-Val $run)"
+    Check ((Get-Val $run) -eq $case[2]) "the Run entry is not $($case[2])"
+    $kept = Get-Val $approved
+    Check ($null -ne $kept -and $kept[0] -eq 3) 'the Task Manager choice was not kept'
+    [SW]::SendMessageW([SW]::FindWindowW('LumenGlass.Controller', [IntPtr]::Zero), 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    $p.WaitForExit(10000) | Out-Null
+    Check ($p.ExitCode -eq 0) 'the copy did not exit cleanly'
+  }
 } finally {
   Remove-ItemProperty -Path $run -Name LumenGlass -ErrorAction SilentlyContinue
   Remove-ItemProperty -Path $approved -Name LumenGlass -ErrorAction SilentlyContinue
