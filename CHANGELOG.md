@@ -16,6 +16,12 @@ Until 1.0.0, minor versions may contain breaking changes.
   by default: it loads Lumen Glass into the process that also runs the touch
   keyboard.
 
+### Fixed
+
+- The tint on Alt+Tab, Task View, menus, window previews and jump lists
+  darkens the glass (lightens it in the light theme), as on Start. It only
+  turned the colours behind it grey.
+
 ## [0.1.2] - 2026-12-23
 
 The first public release: glass on the taskbar, Start, quick settings,

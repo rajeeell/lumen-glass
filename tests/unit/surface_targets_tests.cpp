@@ -87,6 +87,7 @@ TEST(TheVolumeBarFollowsTheTaskbar) {
     CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"ConfirmatorMainGrid") == Part::HardwareBar);
     CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Canvas", L"ConfirmatorFrameCanvas"));
     CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"VolumeConfirmator"));
+    CHECK(IsPartRootType(Part::HardwareBar, L"HWConfirmatorUI.ConfirmatorHostControl"));
     CHECK(IsPartRootType(Part::HardwareBar, L"Windows.UI.Xaml.Controls.UserControl"));
     CHECK(SurfaceOfPart(Part::HardwareBar) == Surface::Taskbar); // explorer.exe draws it
     CHECK(BackgroundOf(Part::HardwareBar) == Background::TintOnly);

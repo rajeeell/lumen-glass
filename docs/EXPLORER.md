@@ -288,7 +288,7 @@ setting. Their backgrounds (build 26300):
 | Task View | `WindowsInternal.ComposableShell.Experiences.Switcher.TaskViewTimeline` | `Border BackgroundDimmingLayer` |
 | Menus (Win+X, the taskbar's) | `Windows.UI.Xaml.Controls.MenuFlyoutPresenter` | its unnamed `Border` child |
 | Window previews | `Taskbar.FlyoutFrame` | `Rectangle BackgroundFill` |
-| Volume, brightness, mute and airplane mode bar | `UserControl` | `Grid ConfirmatorMainGrid` |
+| Volume, brightness, mute and airplane mode bar | `HWConfirmatorUI.ConfirmatorHostControl` (a dump shows `UserControl`) | `Grid ConfirmatorMainGrid` |
 
 Each is drawn with Windows' acrylic, which shows what is behind the window
 and which the lens in DWM bends (see [SURFACES.md](SURFACES.md)). Unlike
@@ -298,9 +298,9 @@ the module does not rearrange Windows' elements. Nothing of ours is drawn
 there:
 
 - **Tint.** The acrylic brush takes the glass's tint: black (white in the
-  light theme) at the strength of the panels' tint layer, with the
-  acrylic's luminosity layer off, so the glass is clearer and darker than
-  Windows' grey. Windows' values are noted and put back exactly when the
+  light theme) at the strength of the panels' tint layer, in the acrylic's
+  luminosity layer. Its tint layer is off: that one only takes colour away,
+  so black there makes the glass grey, not darker. Windows' values are noted and put back exactly when the
   glass turns off, as for Start (menus share one brush, which is counted).
 
 A menu's background has no name; the module looks up the parent's type only

@@ -106,8 +106,11 @@ AcrylicTint ShellAcrylicTint(const GlassLook& input) {
     AcrylicTint tint;
     const uint8_t level = look.lightTheme ? 255 : 0;
     tint.color = {255, level, level, level};
-    tint.opacity = look.tint + (1.0f - look.tint) * kPanelExtraTint;
-    tint.luminosity = 0.0;
+    // The acrylic's tint layer only takes colour away: black there turns what
+    // is behind grey and leaves it as bright. Its luminosity layer darkens (or
+    // lightens) it, and with black or white that equals a plain layer of it.
+    tint.opacity = 0.0;
+    tint.luminosity = look.tint + (1.0f - look.tint) * kPanelExtraTint;
     return tint;
 }
 

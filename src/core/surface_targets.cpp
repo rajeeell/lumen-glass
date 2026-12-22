@@ -19,7 +19,6 @@ bool EqualsIgnoringCase(std::wstring_view a, std::wstring_view b) {
 
 constexpr std::wstring_view kBorder = L"Windows.UI.Xaml.Controls.Border";
 constexpr std::wstring_view kGrid = L"Windows.UI.Xaml.Controls.Grid";
-constexpr std::wstring_view kUserControl = L"Windows.UI.Xaml.Controls.UserControl";
 constexpr std::wstring_view kMenuPresenter = L"Windows.UI.Xaml.Controls.MenuFlyoutPresenter";
 
 } // namespace
@@ -88,7 +87,8 @@ bool IsPartRootType(Part part, std::wstring_view type) {
     case Part::JumpList:
         return type == L"JumpViewUI.TaskbarJumpListFrame";
     case Part::HardwareBar:
-        return type == kUserControl; // the pop-up's control has no type of its own
+        // Element dumps show only its base type, UserControl.
+        return type == L"HWConfirmatorUI.ConfirmatorHostControl" || type == L"Windows.UI.Xaml.Controls.UserControl";
     case Part::EmojiPanel:
         return type ==
                L"WindowsInternal.ComposableShell.Experiences.TextInputUndocked.InputApp.ExpressiveSuggestionUIPage";
