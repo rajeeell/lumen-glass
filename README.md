@@ -28,7 +28,7 @@ the Start menu, system flyouts and File Explorer.
    them again, click the Lumen Glass icon near the clock (it may be behind the
    `^` arrow) or run `lumen-glass.exe` again.
 
-   <img src="docs/images/settings.png" width="380" alt="The settings window: switches for the taskbar, Start, quick settings and File Explorer, and sliders for blur, tint and refraction">
+   <img src="docs/images/settings.png" width="380" alt="The settings window: switches for the taskbar, Start, quick settings, File Explorer and the emoji panel, and sliders for blur, tint and refraction">
 
 3. Right-click that icon and choose **Quit** to turn it off. The taskbar
    goes back to exactly how Windows draws it.
