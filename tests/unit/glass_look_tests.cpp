@@ -97,8 +97,10 @@ TEST(PanelBackdropComesFirstAndFillsThePanel) {
     const auto layers = PanelGlassLayers(look);
     CHECK(!layers.empty());
     CHECK(layers[0].kind == Kind::Backdrop);
-    CHECK(layers[0].blur == 12.0f);
+    CHECK(std::fabs(std::hypot(layers[0].blur, 11.03f) - 12.0f) < 1e-3f); // on top of Windows' own blur
     CHECK(Count(layers, Kind::Backdrop) == 1);
+    look.blur = 11.0f;
+    CHECK(PanelGlassLayers(look)[0].blur == 0.0f);
 }
 
 TEST(PanelsAreTintedMoreThanTheTaskbar) {

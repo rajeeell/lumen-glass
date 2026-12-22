@@ -178,7 +178,7 @@ layers:
 
 | Layer | What it is |
 | --- | --- |
-| Backdrop | The blurred desktop, blurred again by `Blur` and made more vivid (saturation 1.5) |
+| Backdrop | The blurred desktop made more vivid (saturation 1.5). Windows' acrylic has blurred it by 11 DIPs, so it is blurred again only when `Blur` is higher, by what is missing |
 | Tint | As on the taskbar but stronger (a tenth of the way from `Tint` to opaque), because Start shows small text over busy wallpapers |
 
 The recipe is `PanelGlassLayers` in

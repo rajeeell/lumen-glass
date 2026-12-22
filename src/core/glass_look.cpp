@@ -26,6 +26,9 @@ constexpr float kSaturation = 1.5f;
 // setting leaves clear is tinted too.
 constexpr float kPanelExtraTint = 0.1f;
 
+// The blur of Windows' own acrylic in the shell (Win+Tab), measured in DIPs.
+constexpr float kShellBlur = 11.03f;
+
 GlassLayer Backdrop(const GlassLook& look) {
     GlassLayer backdrop;
     backdrop.kind = GlassLayer::Kind::Backdrop;
@@ -97,6 +100,10 @@ std::vector<GlassLayer> PanelGlassLayers(const GlassLook& input) {
 
     std::vector<GlassLayer> layers;
     layers.push_back(Backdrop(look));
+    // Windows' acrylic has blurred it once already (see kShellBlur): only add
+    // what is missing, so a panel is as frosted as the taskbar. Blurs add up
+    // as squares.
+    layers.back().blur = std::sqrt(std::max(0.0f, look.blur * look.blur - kShellBlur * kShellBlur));
     layers.push_back(Tint(look, look.tint + (1.0f - look.tint) * kPanelExtraTint));
     return layers;
 }

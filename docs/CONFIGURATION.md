@@ -62,7 +62,7 @@ Refraction=24
 | `Surfaces` | `Flyouts` | on/off | `1` | Glass on quick settings, the notification center, pop-up notifications and the taskbar's jump lists |
 | `Surfaces` | `FileExplorer` | on/off | `1` | Glass on the tabs and address bar of File Explorer's windows ([how](EXPLORER.md#file-explorers-windows)). It is Windows' own acrylic: `Blur`, `Tint` and `Refraction` do not change it, and it is grey while another window is active |
 | `Surfaces` | `EmojiPanel` | on/off | `0` | A tint on the emoji panel (Win+.) and clipboard history (Win+V). Off by default, because it loads Lumen Glass into the process that also runs the touch keyboard ([more](EXPLORER.md#the-emoji-panel-and-clipboard-history)) |
-| `Glass` | `Blur` | 0 to 30 | `8` | How frosted the glass is (the blur's standard deviation, in DIPs). `0` is clear glass |
+| `Glass` | `Blur` | 0 to 30 | `8` | How frosted the glass is (the blur's standard deviation, in DIPs). `0` is clear glass on the taskbar. Start and the flyouts sit on Windows' own blur of about 11, so lower values do not make them clearer |
 | `Glass` | `Tint` | 0 to 100 | `20` | How much the glass darkens what is behind it (lightens it in the light theme), so icons and text stay readable |
 | `Glass` | `Refraction` | 0 to 40 | `24` | How far the glass edge bends what is behind it, in DIPs, on the taskbar, Start and the flyouts ([how](DWM.md)). Needs the DWM host: the first time, Lumen Glass asks once for administrator rights to set it up ([why](DWM.md#how-lumen-glass-starts-the-host)). `0` turns it off |
 
