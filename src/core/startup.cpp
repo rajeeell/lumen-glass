@@ -56,6 +56,15 @@ bool StartupCommandRunsExecutable(std::wstring_view command, std::wstring_view e
     return EqualsIgnoreCase(program, executable);
 }
 
+bool StartupCommandRunsAnotherCopy(std::wstring_view command, std::wstring_view executable) {
+    command = Trim(command);
+    if (executable.empty() || StartupCommandRunsExecutable(command, executable)) return false;
+    // We always write a quoted path; anything else is not from us.
+    if (command.size() < 3 || command.front() != L'"' || command.find(L'"', 1) != command.size() - 1) return false;
+    const auto fileName = [](std::wstring_view path) { return path.substr(path.find_last_of(L"\\/") + 1); };
+    return EqualsIgnoreCase(fileName(command.substr(1, command.size() - 2)), fileName(executable));
+}
+
 bool StartupDisabledByUser(const std::vector<uint8_t>& approved) {
     return !approved.empty() && (approved[0] & 1) != 0;
 }

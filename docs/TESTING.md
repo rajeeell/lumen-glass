@@ -263,8 +263,9 @@ whatever was there when it ends. Quit any running copy of Lumen Glass first.
 It runs the **Start with Windows** menu command through `WM_COMMAND` and
 checks that turning it on writes the right command (with `--config-dir`),
 clears a "disabled" choice made in Task Manager, that turning it off removes
-the entry and nothing is left behind, and that `lumen-glass.exe` exits with
-code 0. Run it after changing `src/controller/startup_entry.*`.
+the entry and nothing is left behind, that `lumen-glass.exe` exits with
+code 0, and that a normal copy takes over the entry of a copy in another
+folder, but not a portable one's. Run it after changing `src/controller/startup_entry.*`.
 
 It does not sign out and back in. The command it writes is checked by unit
 tests (`tests/unit/startup_tests.cpp`), which split it the way Windows does.

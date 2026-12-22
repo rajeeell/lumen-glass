@@ -71,6 +71,22 @@ TEST(OtherCommandsAreNotOurs) {
     CHECK(!StartupCommandRunsExecutable(L"\"C:\\lg\\lumen-glass.exe\"", L""));
 }
 
+TEST(AnotherCopyIsRecognised) {
+    const wchar_t* exe = L"C:\\Apps\\LumenGlass-0.1.4\\lumen-glass.exe";
+    CHECK(StartupCommandRunsAnotherCopy(L"\"C:\\Apps\\LumenGlass-0.1.3\\lumen-glass.exe\"", exe));
+    CHECK(StartupCommandRunsAnotherCopy(StartupCommand(L"D:\\My tools\\Lumen-Glass.EXE", L""), exe));
+    CHECK(StartupCommandRunsAnotherCopy(L" \"lumen-glass.exe\" ", exe));
+    // This copy, a portable copy, other programs and broken entries are not.
+    CHECK(!StartupCommandRunsAnotherCopy(StartupCommand(exe, L""), exe));
+    CHECK(!StartupCommandRunsAnotherCopy(StartupCommand(L"D:\\x\\lumen-glass.exe", L"D:\\x\\cfg"), exe));
+    CHECK(!StartupCommandRunsAnotherCopy(L"\"C:\\x\\other.exe\"", exe));
+    CHECK(!StartupCommandRunsAnotherCopy(L"\"C:\\x\\not-lumen-glass.exe\"", exe));
+    CHECK(!StartupCommandRunsAnotherCopy(L"C:\\x\\lumen-glass.exe", exe));
+    CHECK(!StartupCommandRunsAnotherCopy(L"\"C:\\x\\lumen-glass.exe", exe));
+    for (const wchar_t* odd : {L"", L"  ", L"\"", L"\"\"", L"\"\"\""}) CHECK(!StartupCommandRunsAnotherCopy(odd, exe));
+    CHECK(!StartupCommandRunsAnotherCopy(L"\"C:\\x\\lumen-glass.exe\"", L""));
+}
+
 TEST(TaskManagerChoiceIsRead) {
     CHECK(!StartupDisabledByUser({}));
     CHECK(!StartupDisabledByUser({0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}));

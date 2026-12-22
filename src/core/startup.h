@@ -23,6 +23,11 @@ std::wstring StartupCommand(std::wstring_view executable, std::wstring_view conf
 // without regard to ASCII case, quoted or not.
 bool StartupCommandRunsExecutable(std::wstring_view command, std::wstring_view executable);
 
+// Whether a Run key command starts some other copy of the same program with
+// its default settings: the same file name in another folder, and no options
+// (a portable copy has --config-dir and stays as it is).
+bool StartupCommandRunsAnotherCopy(std::wstring_view command, std::wstring_view executable);
+
 // Task Manager's "Startup apps" page records its choice in a binary value
 // whose first byte is even when the app may start and odd when the user
 // disabled it. Missing or empty data means Task Manager made no choice.

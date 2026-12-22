@@ -300,6 +300,9 @@ class Controller final : private SettingsWindowOwner {
             host_ = std::make_unique<DwmHostLink>(store_.FilePath(), hwnd_, kLensChanged, kHostTimer);
         }
 
+        // A new version in its own folder takes over from the old one.
+        if (startup_) startup_->Follow();
+
         tray_.Show(hwnd_, Tooltip()); // may fail if Explorer is not running yet; retried on TaskbarCreated
         ApplyAll();
         // The very first start: show where everything is, before Windows asks
