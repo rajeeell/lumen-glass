@@ -235,10 +235,12 @@ SettingsWindow::SettingsWindow(HINSTANCE instance, int iconResource, SettingsWin
     items_ = {
         {kGlass, L"Glass", L"Turns every effect on or off"},
         {0, L"Where"},
-        {kTaskbar, L"Taskbar", L"Also Alt+Tab, Task View, menus and window previews"},
+        {kTaskbar, L"Taskbar", L"Also Alt+Tab, Task View, menus, window previews and the volume bar"},
         {kStart, L"Start menu"},
         {kFlyouts, L"Quick settings and notifications", L"Also the taskbar's jump lists"},
         {kFileExplorer, L"File Explorer", L"The tabs and address bar of the window you are using"},
+        {kEmojiPanel, L"Emoji panel and clipboard history",
+         L"Windows runs these with the touch keyboard, so turning this on loads Lumen Glass there too"},
         {0, L"Look"},
         {kBlur, L"Blur", L"How much what is behind the glass is frosted", true, 30},
         {kTint, L"Tint", L"Keeps text on the glass readable", true, 100},
@@ -522,6 +524,8 @@ bool* SettingsWindow::ToggleValue(int id) {
         return &settings_.flyouts;
     case kFileExplorer:
         return &settings_.fileExplorer;
+    case kEmojiPanel:
+        return &settings_.emojiPanel;
     }
     return nullptr;
 }

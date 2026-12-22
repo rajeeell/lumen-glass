@@ -288,6 +288,7 @@ setting. Their backgrounds (build 26300):
 | Task View | `WindowsInternal.ComposableShell.Experiences.Switcher.TaskViewTimeline` | `Border BackgroundDimmingLayer` |
 | Menus (Win+X, the taskbar's) | `Windows.UI.Xaml.Controls.MenuFlyoutPresenter` | its unnamed `Border` child |
 | Window previews | `Taskbar.FlyoutFrame` | `Rectangle BackgroundFill` |
+| Volume, brightness, mute and airplane mode bar | `UserControl` | `Grid ConfirmatorMainGrid` |
 
 Each is drawn with Windows' acrylic, which shows what is behind the window
 and which the lens in DWM bends (see [SURFACES.md](SURFACES.md)). Unlike
@@ -306,6 +307,23 @@ A menu's background has no name; the module looks up the parent's type only
 for unnamed `Border`s in explorer.exe. Live run (build 26300, 125%): each
 part changed with the glass on and matched its first screenshot exactly
 after Lumen Glass quit (Alt+Tab up to the live thumbnails behind it).
+
+## The emoji panel and clipboard history
+
+`TextInputHost.exe` draws both (Win+. and Win+V) in one panel, the page
+`ExpressiveSuggestionUIPage`. Its background is one acrylic,
+`Grid SuggestionUIGrid`, under a transparent web view with the content. It
+takes the glass's tint like the parts above.
+
+The same process runs the touch keyboard, so this part is **off by default**
+(`EmojiPanel`), and while it was never turned on the module is not loaded
+there at all. The module only changes the acrylic's tint: it does not read
+what is typed, picked or copied. Turned off again, the module stays loaded
+but idle until the process ends, at the latest when you sign out.
+
+The process may start some time after sign-in. Once the usual retries are
+used up, the controller looks for it again each time another window comes to
+the front.
 
 ## File Explorer's windows
 
@@ -390,6 +408,7 @@ lumen-glass.exe --dump-taskbar
 lumen-glass.exe --dump-start
 lumen-glass.exe --dump-quick-settings
 lumen-glass.exe --dump-notifications
+lumen-glass.exe --dump-emoji-panel
 ```
 
 These write the whole tree to `%TEMP%\LumenGlass\<part>-tree.txt` (for

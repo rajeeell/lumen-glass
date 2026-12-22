@@ -16,7 +16,7 @@
 //      handles, GDI or USER objects grow;
 //   4. leaves the surface as Windows draws it.
 //
-// Usage: lumen_explorer_live [--cycles N] [--surface taskbar|start|quick-settings|notifications]
+// Usage: lumen_explorer_live [--cycles N] [--surface taskbar|start|quick-settings|notifications|emoji-panel]
 // lumen-explorer.dll must be next to this program.
 
 #include <windows.h>
@@ -143,7 +143,7 @@ int wmain(int argc, wchar_t** argv) {
         }
     }
     if (usage || cycles <= 0) {
-        std::printf("Usage: lumen_explorer_live [--cycles N] [--surface taskbar|start|quick-settings|notifications]\n");
+        std::printf("Usage: lumen_explorer_live [--cycles N] [--surface taskbar|start|quick-settings|notifications|emoji-panel]\n");
         return 2;
     }
     const bool taskbar = surface == Surface::Taskbar;

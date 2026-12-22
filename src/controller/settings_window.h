@@ -67,6 +67,7 @@ class SettingsWindow {
         kStart,
         kFlyouts,
         kFileExplorer,
+        kEmojiPanel,
         kBlur,
         kTint,
         kRefraction,

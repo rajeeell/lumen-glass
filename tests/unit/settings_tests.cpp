@@ -16,14 +16,20 @@ TEST(DefaultSettingsFileParsesToDefaults) {
     CHECK(SettingsFromIni(IniDocument::Parse(DefaultSettingsText())) == Settings{});
 }
 
+TEST(TheEmojiPanelIsOffUntilTurnedOn) {
+    // Its process also runs the touch keyboard: never load there unasked.
+    CHECK(!Settings{}.emojiPanel);
+    CHECK(!SettingsFromIni(IniDocument::Parse(L"[Surfaces]\nTaskbar=1\n")).emojiPanel); // a file from 0.1.2
+}
+
 TEST(EmptyFileGivesDefaults) { CHECK(SettingsFromIni(IniDocument::Parse(L"")) == Settings{}); }
 
 TEST(SettingsAreRead) {
     const Settings s = SettingsFromIni(IniDocument::Parse(L"[General]\nEnabled=off\n"
                                                           L"[Surfaces]\nTaskbar=no\nStart=0\n"
-                                                          L"Flyouts=FALSE\nFileExplorer=0\n"
+                                                          L"Flyouts=FALSE\nFileExplorer=0\nEmojiPanel=1\n"
                                                           L"[Glass]\nBlur=3.5\nTint=35\nRefraction=20\n"));
-    CHECK(!s.enabled && !s.taskbar && !s.start && !s.flyouts && !s.fileExplorer);
+    CHECK(!s.enabled && !s.taskbar && !s.start && !s.flyouts && !s.fileExplorer && s.emojiPanel);
     CHECK(s.blur == 3.5f);
     CHECK(s.tint == 35.0f);
     CHECK(s.refraction == 20.0f);

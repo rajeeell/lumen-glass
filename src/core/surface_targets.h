@@ -22,10 +22,11 @@ enum class Surface {
     QuickSettings, // quick settings and its media card, in ShellHost.exe
     Notifications, // the notification center, calendar, pop-up notifications
                    // and the taskbar's jump lists, in ShellExperienceHost.exe
+    EmojiPanel,    // the emoji panel (Win+.) and clipboard history (Win+V), in TextInputHost.exe
 };
 
 inline constexpr Surface kAllSurfaces[] = {Surface::Taskbar, Surface::Start, Surface::QuickSettings,
-                                           Surface::Notifications};
+                                           Surface::Notifications, Surface::EmojiPanel};
 inline constexpr size_t kSurfaceCount = std::size(kAllSurfaces);
 
 // A background the module changes. Each belongs to a surface (the process it
@@ -40,11 +41,13 @@ enum class Part {
     Menu,          // XAML menus in explorer.exe: the Win+X menu, the taskbar's menus
     TaskbarFlyout, // the taskbar's window previews (and its other flyouts drawn the same way)
     JumpList,      // the taskbar's jump lists, in ShellExperienceHost.exe
+    HardwareBar,   // the volume, brightness, mute and airplane mode pop-up, in explorer.exe
+    EmojiPanel,    // the emoji panel and clipboard history, in TextInputHost.exe
 };
 
 inline constexpr Part kAllParts[] = {Part::Taskbar, Part::Start,    Part::QuickSettings, Part::Notifications,
                                      Part::AltTab,  Part::TaskView, Part::Menu,          Part::TaskbarFlyout,
-                                     Part::JumpList};
+                                     Part::JumpList, Part::HardwareBar, Part::EmojiPanel};
 
 // How the glass takes the place of a part's own background.
 enum class Background {
@@ -57,7 +60,8 @@ enum class Background {
     UnderContent,
     // The acrylic holds the content itself or fills the screen, so nothing
     // can go between them: the acrylic takes the glass's tint, and nothing
-    // of ours is drawn (Alt+Tab, Task View, menus, previews, jump lists).
+    // of ours is drawn (Alt+Tab, Task View, menus, previews, jump lists,
+    // the volume bar, the emoji panel).
     TintOnly,
 };
 
@@ -99,7 +103,7 @@ bool CanHostSurface(Surface surface, std::wstring_view commandLine);
 std::optional<Surface> SurfaceOfExecutable(std::wstring_view fileName);
 
 // A short English name, for messages and file names: "taskbar", "start",
-// "quick-settings", "notifications".
+// "quick-settings", "notifications", "emoji-panel".
 const wchar_t* SurfaceName(Surface surface);
 
 

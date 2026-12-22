@@ -89,6 +89,14 @@ TEST(EachSurfaceBringsItsOwnRange) {
     CHECK(b.ranges.size() == 1);
     CHECK(Covers(b, 5.5f));
     CHECK(!Covers(b, 4.0f));
+
+    Settings emojiOnly;
+    emojiOnly.taskbar = false;
+    emojiOnly.start = false;
+    emojiOnly.flyouts = false;
+    CHECK(PlanLens(emojiOnly, {1.0f}).ranges.empty()); // off by default
+    emojiOnly.emojiPanel = true;
+    CHECK(Covers(PlanLens(emojiOnly, {1.0f}), 5.5f));
 }
 
 TEST(EveryDisplayGetsItsRangesOnce) {

@@ -18,8 +18,8 @@ Click the tray icon, choose **Settings** from its menu, or run
 - **Glass**, the master switch (`Enabled`). The other settings are greyed
   out while it is off.
 - **Where**: Taskbar (with Alt+Tab, Task View, menus and window previews),
-  Start menu, quick settings and notifications (with jump lists), and File
-  Explorer.
+  Start menu, quick settings and notifications (with jump lists), File
+  Explorer, and the emoji panel and clipboard history (off by default).
 - **Look**: sliders for Blur, Tint and Refraction. Clicking a slider moves it
   to that point; the arrow keys, Page Up, Page Down, Home and End work too.
 - **Start with Windows** (only in the normal copy, not one started with
@@ -46,6 +46,7 @@ Taskbar=1
 Start=1
 Flyouts=1
 FileExplorer=1
+EmojiPanel=0
 
 [Glass]
 Blur=8
@@ -56,10 +57,11 @@ Refraction=24
 | Section | Key | Values | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `General` | `Enabled` | on/off | `1` | Master switch. `0` turns every effect off. |
-| `Surfaces` | `Taskbar` | on/off | `1` | Glass on the taskbar, and a tint on Alt+Tab, Task View, Explorer's menus (Win+X) and the window previews ([how](EXPLORER.md#alt-tab-task-view-menus-and-previews)) |
+| `Surfaces` | `Taskbar` | on/off | `1` | Glass on the taskbar, and a tint on Alt+Tab, Task View, Explorer's menus (Win+X), the window previews and the volume and brightness bar ([how](EXPLORER.md#alt-tab-task-view-menus-and-previews)) |
 | `Surfaces` | `Start` | on/off | `1` | Glass on the Start menu and its side panel ([how](EXPLORER.md#the-start-menu)). Start is tinted a little more than the taskbar, for its small text |
 | `Surfaces` | `Flyouts` | on/off | `1` | Glass on quick settings, the notification center, pop-up notifications and the taskbar's jump lists |
 | `Surfaces` | `FileExplorer` | on/off | `1` | Glass on the tabs and address bar of File Explorer's windows ([how](EXPLORER.md#file-explorers-windows)). It is Windows' own acrylic: `Blur`, `Tint` and `Refraction` do not change it, and it is grey while another window is active |
+| `Surfaces` | `EmojiPanel` | on/off | `0` | A tint on the emoji panel (Win+.) and clipboard history (Win+V). Off by default, because it loads Lumen Glass into the process that also runs the touch keyboard ([more](EXPLORER.md#the-emoji-panel-and-clipboard-history)) |
 | `Glass` | `Blur` | 0 to 30 | `8` | How frosted the glass is (the blur's standard deviation, in DIPs). `0` is clear glass |
 | `Glass` | `Tint` | 0 to 100 | `20` | How much the glass darkens what is behind it (lightens it in the light theme), so icons and text stay readable |
 | `Glass` | `Refraction` | 0 to 40 | `24` | How far the glass edge bends what is behind it, in DIPs, on the taskbar, Start and the flyouts ([how](DWM.md)). Needs the DWM host: the first time, Lumen Glass asks once for administrator rights to set it up ([why](DWM.md#how-lumen-glass-starts-the-host)). `0` turns it off |
@@ -127,7 +129,7 @@ lumen-glass --dump-<part>
 | `--config-dir <folder>` | Read `settings.ini` from another folder, for example for a portable copy |
 | `--instance <name>` | Run a separate copy beside the normal one. Used by the tests. 1 to 32 letters, digits, `.`, `-` or `_` |
 | `--no-explorer` | Leave the shell alone. Used by the tests |
-| `--dump-<part>` | Write the element tree of one part of the shell to `%TEMP%\LumenGlass\<part>-tree.txt` and exit. Parts: `taskbar`, `start`, `quick-settings`, `notifications`. Useful for bug reports; see [EXPLORER.md](EXPLORER.md#finding-element-names-on-a-new-windows-build) |
+| `--dump-<part>` | Write the element tree of one part of the shell to `%TEMP%\LumenGlass\<part>-tree.txt` and exit. Parts: `taskbar`, `start`, `quick-settings`, `notifications`, `emoji-panel`. Useful for bug reports; see [EXPLORER.md](EXPLORER.md#finding-element-names-on-a-new-windows-build) |
 | `--help` | Show the options |
 
 Only one copy runs per instance name. Starting a second one does nothing

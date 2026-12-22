@@ -82,6 +82,31 @@ TEST(JumpListsAreFoundInTheNotificationsHost) {
     CHECK(std::wstring_view(PartName(Part::JumpList)) == L"jump-list");
 }
 
+TEST(TheVolumeBarFollowsTheTaskbar) {
+    // Names seen on build 26300.
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"ConfirmatorMainGrid") == Part::HardwareBar);
+    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Canvas", L"ConfirmatorFrameCanvas"));
+    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"VolumeConfirmator"));
+    CHECK(IsPartRootType(Part::HardwareBar, L"Windows.UI.Xaml.Controls.UserControl"));
+    CHECK(SurfaceOfPart(Part::HardwareBar) == Surface::Taskbar); // explorer.exe draws it
+    CHECK(BackgroundOf(Part::HardwareBar) == Background::TintOnly);
+}
+
+TEST(TheEmojiPanelIsFoundInItsOwnHost) {
+    const wchar_t* page =
+        L"WindowsInternal.ComposableShell.Experiences.TextInputUndocked.InputApp.ExpressiveSuggestionUIPage";
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"SuggestionUIGrid") == Part::EmojiPanel);
+    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"SuggestionUIContainerGrid"));
+    // The touch keyboard's own pieces, in the same process, are left alone.
+    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"EntryPointBase"));
+    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Grid", L"ParentControl"));
+    CHECK(!IsPartRootType(Part::EmojiPanel, L"WindowsInternal.ComposableShell.Experiences.TextInputUndocked.InputApp."
+                                            L"InputPanelPage"));
+    CHECK(IsPartRootType(Part::EmojiPanel, page));
+    CHECK(SurfaceOfPart(Part::EmojiPanel) == Surface::EmojiPanel);
+    CHECK(BackgroundOf(Part::EmojiPanel) == Background::TintOnly);
+}
+
 TEST(EachPartHasItsProcessAndItsWayOfGlass) {
     CHECK(SurfaceOfPart(Part::Taskbar) == Surface::Taskbar);
     CHECK(SurfaceOfPart(Part::Start) == Surface::Start);
@@ -167,6 +192,7 @@ TEST(HostExecutablesMapBothWays) {
     CHECK(!SurfaceOfExecutable(L"explorer"));
     CHECK(SurfaceOfExecutable(L"shellhost.exe") == Surface::QuickSettings);
     CHECK(SurfaceOfExecutable(L"ShellExperienceHost.exe") == Surface::Notifications);
+    CHECK(SurfaceOfExecutable(L"TextInputHost.exe") == Surface::EmojiPanel);
     CHECK(!SurfaceOfExecutable(L"SearchHost.exe"));
     CHECK(!SurfaceOfExecutable(L""));
 }

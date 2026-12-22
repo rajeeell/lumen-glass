@@ -19,6 +19,7 @@ bool EqualsIgnoringCase(std::wstring_view a, std::wstring_view b) {
 
 constexpr std::wstring_view kBorder = L"Windows.UI.Xaml.Controls.Border";
 constexpr std::wstring_view kGrid = L"Windows.UI.Xaml.Controls.Grid";
+constexpr std::wstring_view kUserControl = L"Windows.UI.Xaml.Controls.UserControl";
 constexpr std::wstring_view kMenuPresenter = L"Windows.UI.Xaml.Controls.MenuFlyoutPresenter";
 
 } // namespace
@@ -55,6 +56,12 @@ std::optional<Part> BackgroundCandidate(std::wstring_view type, std::wstring_vie
     if (type == kBorder && name.empty() && parentType == kMenuPresenter) return Part::Menu;
     // A jump list's rounded acrylic, under its list of items.
     if (type == kBorder && name == L"JumpListRestyledAcrylic") return Part::JumpList;
+    // The rounded bar that shows the volume, the brightness and other hardware
+    // keys; its content changes with the key.
+    if (type == kGrid && name == L"ConfirmatorMainGrid") return Part::HardwareBar;
+    // The whole emoji panel: its title bar and, over a transparent web view,
+    // the emoji, GIFs and clipboard history.
+    if (type == kGrid && name == L"SuggestionUIGrid") return Part::EmojiPanel;
     return std::nullopt;
 }
 
@@ -80,6 +87,11 @@ bool IsPartRootType(Part part, std::wstring_view type) {
         return type == L"Taskbar.FlyoutFrame";
     case Part::JumpList:
         return type == L"JumpViewUI.TaskbarJumpListFrame";
+    case Part::HardwareBar:
+        return type == kUserControl; // the pop-up's control has no type of its own
+    case Part::EmojiPanel:
+        return type ==
+               L"WindowsInternal.ComposableShell.Experiences.TextInputUndocked.InputApp.ExpressiveSuggestionUIPage";
     }
     return false;
 }
@@ -93,6 +105,9 @@ Surface SurfaceOfPart(Part part) {
     case Part::Notifications:
     case Part::JumpList:
         return Surface::Notifications;
+    case Part::EmojiPanel:
+        return Surface::EmojiPanel;
+    case Part::HardwareBar:
     case Part::Taskbar:
     case Part::AltTab:
     case Part::TaskView:
@@ -116,6 +131,8 @@ Background BackgroundOf(Part part) {
     case Part::TaskbarFlyout:
     case Part::JumpList:
     case Part::TaskView:
+    case Part::HardwareBar:
+    case Part::EmojiPanel:
         return Background::TintOnly;
     }
     return Background::Hidden;
@@ -141,6 +158,10 @@ const wchar_t* PartName(Part part) {
         return L"taskbar-flyout";
     case Part::JumpList:
         return L"jump-list";
+    case Part::HardwareBar:
+        return L"hardware-bar";
+    case Part::EmojiPanel:
+        return L"emoji-panel";
     }
     return L"";
 }
@@ -155,6 +176,8 @@ const wchar_t* HostExecutable(Surface surface) {
         return L"ShellHost.exe";
     case Surface::Notifications:
         return L"ShellExperienceHost.exe";
+    case Surface::EmojiPanel:
+        return L"TextInputHost.exe";
     }
     return L"";
 }
@@ -185,6 +208,8 @@ const wchar_t* SurfaceName(Surface surface) {
         return L"quick-settings";
     case Surface::Notifications:
         return L"notifications";
+    case Surface::EmojiPanel:
+        return L"emoji-panel";
     }
     return L"";
 }

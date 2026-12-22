@@ -42,6 +42,8 @@ feedback; open an issue to discuss anything here.
   - [x] Tint on the XAML surfaces in Explorer: window
         previews, Alt+Tab, Task View and the Win+X menu
   - [x] Tint on jump lists
+  - [x] Tint on the volume and brightness bar, and on the emoji panel and
+        clipboard history (off by default)
   - [ ] WinUI 3 surfaces, which the Explorer module cannot reach (it works
         with Windows' own XAML): File Explorer's context menus (drawn in
         `Microsoft.UI.Content.PopupWindowSiteBridge` windows in

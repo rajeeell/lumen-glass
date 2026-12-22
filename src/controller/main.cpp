@@ -150,6 +150,8 @@ const wchar_t* SurfaceTitle(Surface surface) {
         return L"Quick settings";
     case Surface::Notifications:
         return L"Notification";
+    case Surface::EmojiPanel:
+        return L"Emoji panel";
     }
     return L"";
 }
@@ -164,6 +166,8 @@ const wchar_t* SurfaceInSentence(Surface surface) {
         return L"quick settings";
     case Surface::Notifications:
         return L"notification";
+    case Surface::EmojiPanel:
+        return L"emoji panel";
     }
     return L"";
 }
@@ -179,6 +183,8 @@ const wchar_t* HostInSentence(Surface surface) {
         return L"Quick settings";
     case Surface::Notifications:
         return L"The notification center";
+    case Surface::EmojiPanel:
+        return L"The emoji panel";
     }
     return L"";
 }
@@ -225,6 +231,7 @@ struct SurfaceState {
 // Whether the DWM host must read the settings again: it uses only these.
 bool SameLensSettings(const Settings& a, const Settings& b) {
     return a.enabled == b.enabled && a.taskbar == b.taskbar && a.start == b.start && a.flyouts == b.flyouts &&
+           a.emojiPanel == b.emojiPanel &&
            a.blur == b.blur && a.refraction == b.refraction;
 }
 
@@ -418,10 +425,15 @@ class Controller final : private SettingsWindowOwner {
             // awake: try again now.
             for (SurfaceState& state : surfaces_) {
                 if (!NeedsForegroundHook(state)) continue;
-                if (!ProcessHasExecutable(static_cast<DWORD>(wParam), HostExecutable(state.surface))) continue;
-                KillTimer(hwnd_, RetryTimer(state));
-                state.retries = 0;
-                Apply(state);
+                if (ProcessHasExecutable(static_cast<DWORD>(wParam), HostExecutable(state.surface))) {
+                    KillTimer(hwnd_, RetryTimer(state));
+                    state.retries = 0;
+                    Apply(state);
+                } else if (state.surface == Surface::EmojiPanel && state.retries >= kMaxRetries) {
+                    // Its host may start long after sign-in, and its window
+                    // never comes to the front: look once per new window.
+                    Apply(state);
+                }
             }
             return 0;
         case WM_POWERBROADCAST: {
@@ -574,6 +586,8 @@ class Controller final : private SettingsWindowOwner {
         case Surface::QuickSettings:
         case Surface::Notifications:
             return settings_.flyouts;
+        case Surface::EmojiPanel:
+            return settings_.emojiPanel;
         }
         return false;
     }
@@ -624,9 +638,10 @@ class Controller final : private SettingsWindowOwner {
     }
 
     // Windows suspends a sandboxed host (the notification center's) while
-    // its surface is closed, and a suspended host cannot take the module.
+    // its surface is closed, and a suspended host cannot take the module. The
+    // emoji panel's host may not be running yet.
     bool NeedsForegroundHook(const SurfaceState& state) const {
-        return state.link && HostIsSandboxed(state.surface) && Wanted(state) &&
+        return state.link && (HostIsSandboxed(state.surface) || state.surface == Surface::EmojiPanel) && Wanted(state) &&
                state.result != ExplorerLink::Result::Ok;
     }
 

@@ -8,6 +8,14 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- The bar that shows the volume, brightness, mute and airplane mode keys has
+  the glass's tint, like the window previews. It follows the Taskbar switch.
+- The emoji panel (Win+.) and clipboard history (Win+V) can have it too. Off
+  by default: it loads Lumen Glass into the process that also runs the touch
+  keyboard.
+
 ## [0.1.2] - 2026-12-23
 
 The first public release: glass on the taskbar, Start, quick settings,

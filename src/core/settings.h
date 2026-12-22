@@ -18,6 +18,9 @@ struct Settings {
     bool start = true;
     bool flyouts = true; // quick settings, notification center, context menus
     bool fileExplorer = true; // the top of File Explorer's windows: tabs and address bar
+    // The emoji panel and clipboard history. Off: their process also runs the
+    // touch keyboard, so having the module there is the user's choice.
+    bool emojiPanel = false;
 
     // Look of the glass, in DIPs.
     float blur = 8.0f;       // frosting (Gaussian standard deviation), 0 to 30
