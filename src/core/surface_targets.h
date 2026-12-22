@@ -94,6 +94,12 @@ const wchar_t* PartName(Part part);
 // The executable that hosts the surface, such as L"explorer.exe".
 const wchar_t* HostExecutable(Surface surface);
 
+// Whether a process running HostExecutable(surface) with this command line can
+// be the surface's host. Windows runs several ShellHost.exe: the one started
+// plainly has quick settings; "ShellHost.exe loadComponent <name> ..." hosts
+// something else, such as a part of Search.
+bool CanHostSurface(Surface surface, std::wstring_view commandLine);
+
 // The surface hosted by an executable (file name only, any case), if any.
 std::optional<Surface> SurfaceOfExecutable(std::wstring_view fileName);
 

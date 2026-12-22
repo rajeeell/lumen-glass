@@ -8,6 +8,16 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Quick settings had no glass when Windows ran a second `ShellHost.exe` (for
+  Search): the module went to the wrong one.
+
+### Changed
+
+- The edge light is a soft glow only. The bright one-pixel line along the top
+  of every panel, which stopped short of the round corners, is gone.
+
 ## [0.1.0] - 2026-12-08
 
 The first preview of Lumen Glass.

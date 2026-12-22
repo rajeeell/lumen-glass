@@ -23,8 +23,7 @@ uint8_t Alpha(float fraction) {
 constexpr float kSaturation = 1.5f;
 
 // Strength of each light effect at highlight = 1.
-constexpr float kRimAlpha = 0.92f;   // the bright line along the top edge
-constexpr float kGlowAlpha = 0.45f;  // the soft glow just under it
+constexpr float kGlowAlpha = 0.45f;  // the soft glow under the top edge
 constexpr float kSheenAlpha = 0.22f; // the broad sheen over the top half
 constexpr float kGlowHeight = 6.0f;  // DIPs
 constexpr float kSheenEnd = 0.6f;    // of the height
@@ -34,11 +33,6 @@ constexpr float kSheenEnd = 0.6f;    // of the height
 constexpr float kPanelExtraTint = 0.25f;
 constexpr float kPanelSheenAlpha = 0.14f;
 constexpr float kPanelSheenEnd = 0.3f;
-constexpr float kPanelBottomRimAlpha = 0.3f;
-
-float SafeScale(float rasterScale) {
-    return std::isfinite(rasterScale) && rasterScale >= 0.5f && rasterScale <= 8.0f ? rasterScale : 1.0f;
-}
 
 GlassLayer Backdrop(const GlassLook& look) {
     GlassLayer backdrop;
@@ -68,16 +62,6 @@ GlassLayer WhiteFade(float alpha, float height, float gradientEnd) {
     layer.endColor = {0, 255, 255, 255};
     layer.gradientEnd = gradientEnd;
     return layer;
-}
-
-// A white line one physical pixel thick along the top or bottom edge.
-GlassLayer Line(float alpha, float rasterScale, bool fromBottom) {
-    GlassLayer line;
-    line.kind = GlassLayer::Kind::Solid;
-    line.height = 1.0f / rasterScale;
-    line.fromBottom = fromBottom;
-    line.color = {Alpha(alpha), 255, 255, 255};
-    return line;
 }
 
 } // namespace
@@ -123,27 +107,25 @@ GlassRequest UnpackGlassRequest(uint32_t packed) {
     return request;
 }
 
-std::vector<GlassLayer> TaskbarGlassLayers(const GlassLook& input, float rasterScale) {
+std::vector<GlassLayer> TaskbarGlassLayers(const GlassLook& input) {
     const GlassLook look = Sanitize(input);
-    rasterScale = SafeScale(rasterScale);
 
     std::vector<GlassLayer> layers;
     layers.push_back(Backdrop(look));
     if (look.tint > 0.0f) layers.push_back(Tint(look, look.tint));
 
-    // Light catching the glass: a broad sheen, a soft glow under the top
-    // edge, and a thin bright rim on the edge itself.
+    // Light catching the glass: a broad sheen and a soft glow under the top
+    // edge. No line on the edge itself: it is straight, so on a panel it
+    // stops where the round corners begin and looks like a stray white line.
     if (look.highlight > 0.0f) {
         layers.push_back(WhiteFade(kSheenAlpha * look.highlight, 0.0f, kSheenEnd));
         layers.push_back(WhiteFade(kGlowAlpha * look.highlight, kGlowHeight, 1.0f));
-        layers.push_back(Line(kRimAlpha * look.highlight, rasterScale, false));
     }
     return layers;
 }
 
-std::vector<GlassLayer> PanelGlassLayers(const GlassLook& input, float rasterScale) {
+std::vector<GlassLayer> PanelGlassLayers(const GlassLook& input) {
     const GlassLook look = Sanitize(input);
-    rasterScale = SafeScale(rasterScale);
 
     std::vector<GlassLayer> layers;
     layers.push_back(Backdrop(look));
@@ -151,8 +133,6 @@ std::vector<GlassLayer> PanelGlassLayers(const GlassLook& input, float rasterSca
     if (look.highlight > 0.0f) {
         layers.push_back(WhiteFade(kPanelSheenAlpha * look.highlight, 0.0f, kPanelSheenEnd));
         layers.push_back(WhiteFade(kGlowAlpha * look.highlight, kGlowHeight, 1.0f));
-        layers.push_back(Line(kRimAlpha * look.highlight, rasterScale, false));
-        layers.push_back(Line(kPanelBottomRimAlpha * look.highlight, rasterScale, true));
     }
     return layers;
 }
@@ -167,14 +147,11 @@ AcrylicTint ShellAcrylicTint(const GlassLook& input) {
     return tint;
 }
 
-std::vector<GlassLayer> EdgeLightLayers(const GlassLook& input, float rasterScale) {
+std::vector<GlassLayer> EdgeLightLayers(const GlassLook& input) {
     const GlassLook look = Sanitize(input);
-    rasterScale = SafeScale(rasterScale);
     std::vector<GlassLayer> layers;
     if (look.highlight > 0.0f) {
         layers.push_back(WhiteFade(kGlowAlpha * look.highlight, kGlowHeight, 1.0f));
-        layers.push_back(Line(kRimAlpha * look.highlight, rasterScale, false));
-        layers.push_back(Line(kPanelBottomRimAlpha * look.highlight, rasterScale, true));
     }
     return layers;
 }

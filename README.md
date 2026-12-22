@@ -35,7 +35,7 @@ may warn about an unknown publisher.
 ## What it does
 
 Lumen Glass replaces Windows' flat backgrounds with glass that blurs and
-**bends** what is behind it, with a bright rim where light catches the edge.
+**bends** what is behind it, with a soft glow where light catches the edge.
 
 | Surface | How |
 | --- | --- |
