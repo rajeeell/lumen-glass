@@ -86,9 +86,9 @@ Bottom to top:
 | Tint | Black in dark mode, white in light mode, at `Tint` percent, so icons stay readable on any wallpaper |
 | Sheen | A soft white gradient over the top 60% |
 | Glow | A thin white gradient under the top edge |
-| Rim | A one-pixel bright line along the top edge, exactly one physical pixel at any display scale |
 
-`Highlight` scales the sheen, glow and rim together. The look (blur, tint,
+`Highlight` scales the sheen and glow together; at 0, the default, neither is
+drawn. The look (blur, tint,
 highlight and light or dark mode) reaches the module packed into the
 message that turns the glass on (`PackGlassRequest` in
 [`glass_look.h`](../src/core/glass_look.h)): blur to 0.1, tint and highlight
@@ -186,7 +186,6 @@ layers:
 | Tint | As on the taskbar but stronger (a quarter of the way from `Tint` to opaque), because Start shows small text over busy wallpapers |
 | Sheen | A soft white gradient over the top 30% |
 | Glow | A thin white gradient under the top edge |
-| Rims | A one-pixel bright line along the top edge and a fainter one along the bottom |
 
 The recipe is `PanelGlassLayers` in
 [`src/core/glass_look.cpp`](../src/core/glass_look.cpp), unit tested like the
@@ -255,6 +254,10 @@ menus, a jump list keeps its acrylic, which takes the glass's tint, and gets
 the edge light; the light goes on the `Border` itself, so it is drawn under
 the items. Jump lists follow the `Flyouts` setting.
 
+Windows can run more than one `ShellHost.exe`. The one with quick settings is
+started without arguments; one started as `shellhost.exe loadComponent ...`
+hosts something else (a part of Search, on build 26300.10253) and is skipped.
+
 Quick settings builds its elements the first time it is opened after its
 host starts, so before that there is nothing to change; the glass appears
 from that first opening on.
@@ -306,9 +309,8 @@ the module does not rearrange Windows' elements. So:
   glass turns off, as for Start (menus share one brush, which is counted).
 - **Edge light.** A child visual on the `Border` (for a preview, on the
   `Grid` that holds only its background layers) with the glow under the top
-  edge and the rims on the top and bottom edges, clipped to the rounded
-  corners. Over the content, which is why there is no sheen: the light is
-  thin bands along the edges only.
+  edge, clipped to the rounded corners. Over the content, which is why there is no sheen: the light is
+  a thin band along the top edge only.
 - **Task View** fills the screen, so it takes the tint only.
 
 A menu's background has no name; the module looks up the parent's type only

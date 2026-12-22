@@ -147,6 +147,16 @@ TEST(SurfaceNamesAreDistinct) {
     }
 }
 
+TEST(QuickSettingsIsNotInAComponentHost) {
+    // Seen on build 26300: Windows runs both at once.
+    CHECK(CanHostSurface(Surface::QuickSettings, L"C:\\Windows\\system32\\shellhost.exe"));
+    CHECK(!CanHostSurface(Surface::QuickSettings, L"C:\\Windows\\system32\\shellhost.exe loadComponent "
+                                                  L"SystemComposerControl --valueSet AAAA="));
+    CHECK(!CanHostSurface(Surface::QuickSettings, L"shellhost.exe LOADCOMPONENT X"));
+    CHECK(CanHostSurface(Surface::QuickSettings, L"")); // unknown: try it
+    CHECK(CanHostSurface(Surface::Start, L"x.exe loadComponent Y"));
+}
+
 TEST(HostExecutablesMapBothWays) {
     for (const Surface surface : kAllSurfaces) {
         CHECK(SurfaceOfExecutable(HostExecutable(surface)) == surface);

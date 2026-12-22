@@ -289,14 +289,6 @@ void FitGlass(const wuc::ContainerVisual& root, const wuc::CompositionRoundedRec
     }
 }
 
-float RasterScale(const wux::FrameworkElement& host) {
-    try {
-        if (auto xamlRoot = host.XamlRoot()) return static_cast<float>(xamlRoot.RasterizationScale());
-    } catch (...) {
-    }
-    return 1.0f;
-}
-
 winrt::Windows::UI::Color ToColor(const Rgba& c) { return {c.a, c.r, c.g, c.b}; }
 
 // Compiling an effect is expensive, so each effect graph is made once per
@@ -379,13 +371,6 @@ void Paint(const wuc::Compositor& compositor, GlassSlot& slot, const GlassLayer&
     }
     slot.kind = layer.kind;
     slot.painted = true;
-    if (layer.fromBottom) {
-        slot.sprite.RelativeOffsetAdjustment({0.0f, 1.0f, 0.0f});
-        slot.sprite.Offset({0.0f, -layer.top - layer.height, 0.0f});
-    } else {
-        slot.sprite.RelativeOffsetAdjustment({0.0f, 0.0f, 0.0f});
-        slot.sprite.Offset({0.0f, layer.top, 0.0f});
-    }
     if (layer.height > 0.0f) {
         slot.sprite.RelativeSizeAdjustment({1.0f, 0.0f});
         slot.sprite.Size({0.0f, layer.height});
@@ -595,17 +580,16 @@ void ShowGlass(GlassState& state, Part part) {
     if (!host) throw winrt::hresult_error(E_UNEXPECTED);
     unsigned version = 0;
     const GlassLook look = CurrentLook(version);
-    const float scale = RasterScale(host);
     std::vector<GlassLayer> layers;
     switch (BackgroundOf(part)) {
     case Background::Hidden:
-        layers = TaskbarGlassLayers(look, scale);
+        layers = TaskbarGlassLayers(look);
         break;
     case Background::UnderContent:
-        layers = PanelGlassLayers(look, scale);
+        layers = PanelGlassLayers(look);
         break;
     case Background::TintAndEdgeLight:
-        layers = EdgeLightLayers(look, scale);
+        layers = EdgeLightLayers(look);
         break;
     case Background::TintOnly:
         break;

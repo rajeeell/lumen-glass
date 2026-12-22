@@ -18,7 +18,7 @@ namespace lumen {
 struct GlassLook {
     float blur = 8.0f;       // frosting, in DIPs (Gaussian standard deviation), 0 to 30
     float tint = 0.2f;       // strength of the dark (or light) tint, 0 to 1
-    float highlight = 0.6f;  // strength of the rim and sheen, 0 to 1
+    float highlight = 0.0f;  // strength of the glow and sheen, 0 to 1 (0: off)
     bool lightTheme = false; // Windows' taskbar uses the light theme
     // Flipped by the controller when the lens in DWM changes. DWM fills an
     // effect's constants only when they change, so a backdrop it already
@@ -60,9 +60,7 @@ struct GlassLayer {
         Gradient, // vertical gradient from `color` at the top to `endColor`
     };
     Kind kind = Kind::Solid;
-    float top = 0.0f;         // DIPs from the top edge (from the bottom edge if fromBottom)
-    bool fromBottom = false;  // place the layer against the bottom edge
-    float height = 0.0f;      // DIPs; 0 means the full height
+    float height = 0.0f;      // DIPs from the top edge; 0 means the full height
     Rgba color{};             // Solid, and the gradient's start
     Rgba endColor{};          // Gradient: colour at `gradientEnd`
     float gradientEnd = 1.0f; // Gradient: where it reaches endColor, 0 to 1 of the height
@@ -73,14 +71,13 @@ struct GlassLayer {
     bool operator==(const GlassLayer&) const = default;
 };
 
-// Layers for one taskbar, bottom first. rasterScale is the display scale
-// (1.25 at 125 %); the rim line is one physical pixel thick at any scale.
-std::vector<GlassLayer> TaskbarGlassLayers(const GlassLook& look, float rasterScale);
+// Layers for one taskbar, bottom first.
+std::vector<GlassLayer> TaskbarGlassLayers(const GlassLook& look);
 
 // Layers for a panel that holds text, such as the Start menu: the same glass
-// with a stronger tint, so text stays readable, a shorter sheen, and a faint
-// rim on the bottom edge too. The module clips it to the panel's corners.
-std::vector<GlassLayer> PanelGlassLayers(const GlassLook& look, float rasterScale);
+// with a stronger tint, so text stays readable, and a shorter sheen. The
+// module clips it to the panel's corners.
+std::vector<GlassLayer> PanelGlassLayers(const GlassLook& look);
 
 // The tint given to Windows' own acrylic on a surface where nothing can go
 // between the acrylic and its content (Alt+Tab, menus, Task View): the same
@@ -94,8 +91,7 @@ struct AcrylicTint {
 AcrylicTint ShellAcrylicTint(const GlassLook& look);
 
 // The light drawn over such a surface and its content: the soft glow under
-// the top edge and the rims on the top and bottom edges. No backdrop, tint
-// or sheen, which would cover the content.
-std::vector<GlassLayer> EdgeLightLayers(const GlassLook& look, float rasterScale);
+// the top edge. No backdrop, tint or sheen, which would cover the content.
+std::vector<GlassLayer> EdgeLightLayers(const GlassLook& look);
 
 } // namespace lumen

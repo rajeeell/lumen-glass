@@ -6,11 +6,13 @@
 #include <aclapi.h>
 #include <sddl.h>
 #include <tlhelp32.h>
+#include <winternl.h>
 #include <xamlOM.h>
 
 #include <cwchar>
 #include <iterator>
 #include <utility>
+#include <vector>
 
 #include "explorer/protocol.h"
 #include "win/unique_handle.h"
@@ -30,8 +32,29 @@ DWORD TaskbarProcessId() {
     return pid;
 }
 
-// The process with this executable name in our session, or 0.
-DWORD ProcessIdByName(const wchar_t* executable) {
+// A process's command line, or empty if Windows does not tell.
+std::wstring CommandLineOf(DWORD pid) {
+    using QueryFn = NTSTATUS(NTAPI*)(HANDLE, PROCESSINFOCLASS, PVOID, ULONG, PULONG);
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto query = ntdll ? reinterpret_cast<QueryFn>(
+                                   reinterpret_cast<void*>(GetProcAddress(ntdll, "NtQueryInformationProcess")))
+                             : nullptr;
+    UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    if (!query || !process) return {};
+    // ProcessCommandLineInformation (Windows 8.1 and later): a UNICODE_STRING
+    // followed by its text, which it points to.
+    constexpr auto kCommandLine = static_cast<PROCESSINFOCLASS>(60);
+    ULONG size = 0;
+    query(process.Get(), kCommandLine, nullptr, 0, &size);
+    if (size < sizeof(UNICODE_STRING) || size > 0x20000) return {};
+    std::vector<UNICODE_STRING> buffer(size / sizeof(UNICODE_STRING) + 1);
+    if (query(process.Get(), kCommandLine, buffer.data(), size, &size) < 0 || !buffer[0].Buffer) return {};
+    return std::wstring(buffer[0].Buffer, buffer[0].Length / sizeof(wchar_t));
+}
+
+// The surface's host in our session, by its executable's name, or 0.
+DWORD FindHost(Surface surface) {
+    const wchar_t* executable = HostExecutable(surface);
     DWORD session = 0;
     if (!ProcessIdToSessionId(GetCurrentProcessId(), &session)) return 0;
     UniqueHandle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
@@ -41,7 +64,8 @@ DWORD ProcessIdByName(const wchar_t* executable) {
     for (BOOL more = Process32FirstW(snapshot.Get(), &entry); more; more = Process32NextW(snapshot.Get(), &entry)) {
         if (CompareStringOrdinal(entry.szExeFile, -1, executable, -1, TRUE) != CSTR_EQUAL) continue;
         DWORD processSession = 0;
-        if (ProcessIdToSessionId(entry.th32ProcessID, &processSession) && processSession == session) {
+        if (ProcessIdToSessionId(entry.th32ProcessID, &processSession) && processSession == session &&
+            CanHostSurface(surface, CommandLineOf(entry.th32ProcessID))) {
             return entry.th32ProcessID;
         }
     }
@@ -98,7 +122,7 @@ void ExplorerLink::PrepareSandboxedHost() {
 DWORD ExplorerLink::HostProcessId() const {
     // The taskbar's window names the right Explorer (there may be other
     // explorer.exe processes for folder windows).
-    return surface_ == Surface::Taskbar ? TaskbarProcessId() : ProcessIdByName(HostExecutable(surface_));
+    return surface_ == Surface::Taskbar ? TaskbarProcessId() : FindHost(surface_);
 }
 
 ExplorerLink::ExplorerLink(std::wstring modulePath, Surface surface)

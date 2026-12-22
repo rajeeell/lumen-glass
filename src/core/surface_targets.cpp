@@ -160,6 +160,15 @@ const wchar_t* HostExecutable(Surface surface) {
     return L"";
 }
 
+bool CanHostSurface(Surface surface, std::wstring_view commandLine) {
+    if (surface != Surface::QuickSettings) return true;
+    constexpr std::wstring_view kComponent = L" loadcomponent";
+    for (size_t i = 0; i + kComponent.size() <= commandLine.size(); ++i) {
+        if (EqualsIgnoringCase(commandLine.substr(i, kComponent.size()), kComponent)) return false;
+    }
+    return true;
+}
+
 std::optional<Surface> SurfaceOfExecutable(std::wstring_view fileName) {
     for (const Surface surface : kAllSurfaces) {
         if (EqualsIgnoringCase(fileName, HostExecutable(surface))) return surface;
