@@ -10,6 +10,10 @@ the Start menu, system flyouts and File Explorer.
 > Windows' own acrylic behind its tabs and address bar. Its menus and other
 > apps are not covered; see the [roadmap](docs/ROADMAP.md).
 
+<p align="center">
+  <img src="docs/images/start.png" width="560" alt="The Start menu as glass: the coloured shapes behind it show through, blurred and bent along its edge">
+</p>
+
 ## Try it
 
 1. Download the zip from the
@@ -22,6 +26,9 @@ the Start menu, system flyouts and File Explorer.
    and refraction, and **Start with Windows**. Changes show at once. To open
    them again, click the Lumen Glass icon near the clock (it may be behind the
    `^` arrow) or run `lumen-glass.exe` again.
+
+   <img src="docs/images/settings.png" width="380" alt="The settings window: switches for the taskbar, Start, quick settings and File Explorer, and sliders for blur, tint and refraction">
+
 3. Right-click that icon and choose **Quit** to turn it off. The taskbar
    goes back to exactly how Windows draws it.
 
