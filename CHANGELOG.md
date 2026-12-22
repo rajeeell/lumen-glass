@@ -20,6 +20,9 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Changed
 
+- Start, quick settings and notifications are clearer: what is behind them
+  is no longer blurred twice, by Windows and again by `Blur`. A `Blur` above
+  11 still makes them frostier.
 - The tint on Start, quick settings, notifications and the other pop-ups is
   lighter, closer to the taskbar's: 28% instead of 40% at the default `Tint`.
 
