@@ -87,7 +87,8 @@ Bottom to top:
 | Sheen | A soft white gradient over the top 60% |
 | Glow | A thin white gradient under the top edge |
 
-`Highlight` scales the sheen and glow together. The look (blur, tint,
+`Highlight` scales the sheen and glow together; at 0, the default, neither is
+drawn. The look (blur, tint,
 highlight and light or dark mode) reaches the module packed into the
 message that turns the glass on (`PackGlassRequest` in
 [`glass_look.h`](../src/core/glass_look.h)): blur to 0.1, tint and highlight

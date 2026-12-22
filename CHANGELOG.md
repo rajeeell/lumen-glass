@@ -15,8 +15,9 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Changed
 
-- The edge light is a soft glow only. The bright one-pixel line along the top
-  of every panel, which stopped short of the round corners, is gone.
+- The glass is plain see-through by default: the edge light (`Highlight`) is
+  off. Turned up, it is a soft glow only; the bright one-pixel line along the
+  top of every panel is gone.
 
 ## [0.1.0] - 2026-12-08
 

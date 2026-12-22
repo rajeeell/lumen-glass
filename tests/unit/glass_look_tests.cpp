@@ -80,6 +80,12 @@ TEST(NoTintAndNoHighlightLeaveOnlyTheBackdrop) {
     CHECK(layers[0].kind == Kind::Backdrop);
 }
 
+TEST(TheDefaultLookHasNoLight) {
+    CHECK(TaskbarGlassLayers(GlassLook{}).size() == 2); // backdrop and tint
+    CHECK(PanelGlassLayers(GlassLook{}).size() == 2);
+    CHECK(EdgeLightLayers(GlassLook{}).empty());
+}
+
 TEST(NoHighlightMeansNoLightLayers) {
     GlassLook look;
     look.highlight = 0.0f;
@@ -256,6 +262,7 @@ TEST(ShellAcrylicTakesThePanelTint) {
 
 TEST(EdgeLightCoversNoContent) {
     GlassLook look;
+    look.highlight = 0.6f;
     const auto layers = EdgeLightLayers(look);
     CHECK(layers.size() == 1);
     for (const GlassLayer& layer : layers) {

@@ -18,7 +18,7 @@ namespace lumen {
 struct GlassLook {
     float blur = 8.0f;       // frosting, in DIPs (Gaussian standard deviation), 0 to 30
     float tint = 0.2f;       // strength of the dark (or light) tint, 0 to 1
-    float highlight = 0.6f;  // strength of the glow and sheen, 0 to 1
+    float highlight = 0.0f;  // strength of the glow and sheen, 0 to 1 (0: off)
     bool lightTheme = false; // Windows' taskbar uses the light theme
     // Flipped by the controller when the lens in DWM changes. DWM fills an
     // effect's constants only when they change, so a backdrop it already

@@ -125,7 +125,7 @@ std::wstring DefaultSettingsText() {
            L"; Darkens the glass (lightens it in the light theme) so icons stay readable (0 to 100).\r\n"
            L"Tint=20\r\n"
            L"; Brightness of the light on the glass edge (0 to 100).\r\n"
-           L"Highlight=60\r\n"
+           L"Highlight=0\r\n"
            L"; How far the glass edge bends what is behind it, in DIPs (0 to 40; 0 turns it off).\r\n"
            L"Refraction=24\r\n";
 }

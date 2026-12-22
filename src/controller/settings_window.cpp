@@ -237,7 +237,7 @@ SettingsWindow::SettingsWindow(HINSTANCE instance, int iconResource, SettingsWin
         {0, L"Look"},
         {kBlur, L"Blur", L"How much what is behind the glass is frosted", true, 30},
         {kTint, L"Tint", L"Keeps text on the glass readable", true, 100},
-        {kHighlight, L"Edge light", L"Brightness of the light along the glass edge", true, 100},
+        {kHighlight, L"Edge light", L"Brightness of a soft light under the top edge", true, 100},
         {kRefraction, L"Refraction",
          L"How far the glass edge bends what is behind it. Windows asks for administrator rights the first time.",
          true, 40},
