@@ -30,11 +30,9 @@ TEST(LookFollowsSettings) {
     Settings s;
     s.blur = 12.0f;
     s.tint = 50.0f;
-    s.highlight = 25.0f;
     const GlassLook look = LookFromSettings(s, true);
     CHECK(look.blur == 12.0f);
     CHECK(look.tint == 0.5f);
-    CHECK(look.highlight == 0.25f);
     CHECK(look.lightTheme);
 }
 
@@ -42,18 +40,15 @@ TEST(LookIsSanitized) {
     GlassLook look;
     look.blur = std::numeric_limits<float>::quiet_NaN();
     look.tint = 7.0f;
-    look.highlight = -1.0f;
     const GlassLook out = Sanitize(look);
     CHECK(out.blur == GlassLook{}.blur);
     CHECK(out.tint == 1.0f);
-    CHECK(out.highlight == 0.0f);
 }
 
 TEST(BackdropComesFirstAndFillsTheTaskbar) {
     const auto layers = TaskbarGlassLayers(GlassLook{});
     CHECK(!layers.empty());
     CHECK(layers.front().kind == Kind::Backdrop);
-    CHECK(layers.front().height == 0.0f);
     CHECK(layers.front().blur == GlassLook{}.blur);
     CHECK(layers.front().saturation > 1.0f);
     CHECK(Count(layers, Kind::Backdrop) == 1);
@@ -66,45 +61,24 @@ TEST(TintIsDarkInDarkThemeAndLightInLightTheme) {
     look.lightTheme = true;
     const auto light = TaskbarGlassLayers(look);
     CHECK(dark.size() > 1 && light.size() > 1);
-    CHECK(dark[1].kind == Kind::Solid && dark[1].height == 0.0f);
+    CHECK(dark[1].kind == Kind::Solid);
     CHECK(dark[1].color == (Rgba{102, 0, 0, 0}));
     CHECK(light[1].color == (Rgba{102, 255, 255, 255}));
 }
 
-TEST(NoTintAndNoHighlightLeaveOnlyTheBackdrop) {
+TEST(NoTintLeavesOnlyTheBackdrop) {
     GlassLook look;
     look.tint = 0.0f;
-    look.highlight = 0.0f;
     const auto layers = TaskbarGlassLayers(look);
     CHECK(layers.size() == 1u);
     CHECK(layers[0].kind == Kind::Backdrop);
 }
 
-TEST(TheDefaultLookHasNoLight) {
-    CHECK(TaskbarGlassLayers(GlassLook{}).size() == 2); // backdrop and tint
-    CHECK(PanelGlassLayers(GlassLook{}).size() == 2);
-    CHECK(EdgeLightLayers(GlassLook{}).empty());
-}
-
-TEST(NoHighlightMeansNoLightLayers) {
-    GlassLook look;
-    look.highlight = 0.0f;
-    const auto layers = TaskbarGlassLayers(look);
-    CHECK(Count(layers, Kind::Gradient) == 0);
-}
-
-TEST(HighlightScalesTheLight) {
-    GlassLook weak;
-    weak.highlight = 0.2f;
-    GlassLook strong;
-    strong.highlight = 1.0f;
-    CHECK(TaskbarGlassLayers(weak).back().color.a < TaskbarGlassLayers(strong).back().color.a);
-    // Light layers are white and fade out downwards.
-    for (const auto& layer : TaskbarGlassLayers(strong)) {
-        if (layer.kind != Kind::Gradient) continue;
-        CHECK(layer.color.r == 255 && layer.color.g == 255 && layer.color.b == 255);
-        CHECK(layer.endColor.a == 0);
-        CHECK(layer.gradientEnd > 0.0f && layer.gradientEnd <= 1.0f);
+TEST(TheGlassIsJustFrostedAndTinted) {
+    // Nothing else is drawn: no line, glow or sheen.
+    for (const auto& layers : {TaskbarGlassLayers(GlassLook{}), PanelGlassLayers(GlassLook{})}) {
+        CHECK(layers.size() == 2);
+        CHECK(layers[0].kind == Kind::Backdrop && layers[1].kind == Kind::Solid);
     }
 }
 
@@ -112,10 +86,8 @@ TEST(OutOfRangeLooksStillGiveSaneLayers) {
     GlassLook look;
     look.blur = 1e9f;
     look.tint = 1e9f;
-    look.highlight = 1e9f;
     for (const auto& layer : TaskbarGlassLayers(look)) {
         CHECK(layer.blur >= 0.0f && layer.blur <= 30.0f);
-        CHECK(layer.height >= 0.0f);
     }
 }
 
@@ -125,7 +97,6 @@ TEST(PanelBackdropComesFirstAndFillsThePanel) {
     const auto layers = PanelGlassLayers(look);
     CHECK(!layers.empty());
     CHECK(layers[0].kind == Kind::Backdrop);
-    CHECK(layers[0].height == 0.0f);
     CHECK(layers[0].blur == 12.0f);
     CHECK(Count(layers, Kind::Backdrop) == 1);
 }
@@ -136,7 +107,7 @@ TEST(PanelsAreTintedMoreThanTheTaskbar) {
         GlassLook look;
         look.tint = tint;
         const auto panel = PanelGlassLayers(look);
-        CHECK(panel[1].kind == Kind::Solid && panel[1].height == 0.0f);
+        CHECK(panel[1].kind == Kind::Solid);
         CHECK(panel[1].color.a > 0);
         const auto taskbar = TaskbarGlassLayers(look);
         if (tint > 0.0f) CHECK(panel[1].color.a > taskbar[1].color.a);
@@ -148,32 +119,12 @@ TEST(PanelsAreTintedMoreThanTheTaskbar) {
     CHECK(PanelGlassLayers(full)[1].color.r == 255);
 }
 
-TEST(TheLightHasNoHardLines) {
-    // A thin solid line would stop where a panel's round corners begin.
-    GlassLook look;
-    look.highlight = 1.0f;
-    for (const auto& layers : {TaskbarGlassLayers(look), PanelGlassLayers(look), EdgeLightLayers(look)}) {
-        CHECK(Count(layers, Kind::Gradient) > 0);
-        for (const auto& layer : layers) CHECK(layer.kind != Kind::Solid || layer.height == 0.0f);
-    }
-}
-
-TEST(PanelsWithoutHighlightAreJustFrostedAndTinted) {
-    GlassLook look;
-    look.highlight = 0.0f;
-    const auto layers = PanelGlassLayers(look);
-    CHECK(layers.size() == 2);
-    CHECK(layers[0].kind == Kind::Backdrop && layers[1].kind == Kind::Solid);
-}
-
 TEST(OutOfRangePanelLooksStillGiveSaneLayers) {
     GlassLook look;
     look.blur = -1e9f;
     look.tint = std::numeric_limits<float>::infinity();
-    look.highlight = std::numeric_limits<float>::quiet_NaN();
     for (const auto& layer : PanelGlassLayers(look)) {
         CHECK(layer.blur >= 0.0f && layer.blur <= 30.0f);
-        CHECK(layer.height == 0.0f || layer.height == 6.0f);
     }
 }
 
@@ -182,24 +133,20 @@ TEST(GlassRequestsSurviveTheMessage) {
     request.enabled = true;
     request.look.blur = 12.3f;
     request.look.tint = 0.456f;
-    request.look.highlight = 0.789f;
     request.look.lightTheme = true;
     request.look.lensEpoch = true;
     const GlassRequest back = UnpackGlassRequest(PackGlassRequest(request));
     CHECK(back.enabled && back.look.lightTheme && back.look.lensEpoch);
     CHECK(std::fabs(back.look.blur - 12.3f) < 0.051f);
     CHECK(std::fabs(back.look.tint - 0.456f) < 0.0006f);
-    CHECK(std::fabs(back.look.highlight - 0.789f) < 0.0006f);
 
     // Off, dark, and every value at the ends of its range.
     GlassRequest ends;
     ends.look.blur = 30.0f;
     ends.look.tint = 1.0f;
-    ends.look.highlight = 0.0f;
     CHECK(UnpackGlassRequest(PackGlassRequest(ends)) == ends);
     ends.look.blur = 0.0f;
     ends.look.tint = 0.0f;
-    ends.look.highlight = 1.0f;
     CHECK(UnpackGlassRequest(PackGlassRequest(ends)) == ends);
     CHECK(UnpackGlassRequest(PackGlassRequest(GlassRequest{})) == GlassRequest{});
 }
@@ -209,9 +156,8 @@ TEST(GlassRequestsAreSanitized) {
     GlassRequest wild;
     wild.look.blur = 1000.0f;
     wild.look.tint = -5.0f;
-    wild.look.highlight = std::numeric_limits<float>::quiet_NaN();
     const GlassRequest back = UnpackGlassRequest(PackGlassRequest(wild));
-    CHECK(back.look == Sanitize(wild.look)); // blur 30, tint 0, highlight back to its default
+    CHECK(back.look == Sanitize(wild.look)); // blur 30, tint 0
     // ...and any 32 bits from another process unpack to a valid look.
     for (uint32_t bits : {0xFFFFFFFFu, 0x7FFFFFFFu, 0x1FFu, 0x12345678u}) {
         const GlassLook look = UnpackGlassRequest(bits).look;
@@ -258,20 +204,4 @@ TEST(ShellAcrylicTakesThePanelTint) {
     CHECK(ShellAcrylicTint(look).opacity == 1.0);
     look.tint = std::numeric_limits<float>::quiet_NaN(); // sanitized to the default
     CHECK(std::fabs(ShellAcrylicTint(look).opacity - 0.4) < 1e-6);
-}
-
-TEST(EdgeLightCoversNoContent) {
-    GlassLook look;
-    look.highlight = 0.6f;
-    const auto layers = EdgeLightLayers(look);
-    CHECK(layers.size() == 1);
-    for (const GlassLayer& layer : layers) {
-        CHECK(layer.kind != Kind::Backdrop);
-        // Only thin bands along the edges, never the full height.
-        CHECK(layer.height > 0.0f && layer.height <= 6.0f);
-        CHECK(layer.color.r == 255 && layer.color.g == 255 && layer.color.b == 255);
-    }
-    CHECK(Count(layers, Kind::Gradient) == 1);
-    look.highlight = 0.0f;
-    CHECK(EdgeLightLayers(look).empty());
 }

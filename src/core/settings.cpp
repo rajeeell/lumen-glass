@@ -42,7 +42,6 @@ Settings Sanitize(Settings s) {
     const Settings defaults;
     s.blur = ClampOr(s.blur, 0.0f, 30.0f, defaults.blur);
     s.tint = ClampOr(s.tint, 0.0f, 100.0f, defaults.tint);
-    s.highlight = ClampOr(s.highlight, 0.0f, 100.0f, defaults.highlight);
     s.refraction = ClampOr(s.refraction, 0.0f, 40.0f, defaults.refraction);
     return s;
 }
@@ -59,10 +58,9 @@ Settings SettingsFromIni(const IniDocument& ini) {
     readBool(L"Surfaces", L"Taskbar", s.taskbar);
     readBool(L"Surfaces", L"Start", s.start);
     readBool(L"Surfaces", L"Flyouts", s.flyouts);
-    readBool(L"Surfaces", L"Windows", s.windows);
+    readBool(L"Surfaces", L"FileExplorer", s.fileExplorer);
     readFloat(L"Glass", L"Blur", s.blur);
     readFloat(L"Glass", L"Tint", s.tint);
-    readFloat(L"Glass", L"Highlight", s.highlight);
     readFloat(L"Glass", L"Refraction", s.refraction);
     return Sanitize(s);
 }
@@ -92,10 +90,9 @@ std::wstring SettingsToIniText(std::wstring_view text, const Settings& settings)
     setBool(L"Surfaces", L"Taskbar", settings.taskbar);
     setBool(L"Surfaces", L"Start", settings.start);
     setBool(L"Surfaces", L"Flyouts", settings.flyouts);
-    setBool(L"Surfaces", L"Windows", settings.windows);
+    setBool(L"Surfaces", L"FileExplorer", settings.fileExplorer);
     setNumber(L"Glass", L"Blur", settings.blur);
     setNumber(L"Glass", L"Tint", settings.tint);
-    setNumber(L"Glass", L"Highlight", settings.highlight);
     setNumber(L"Glass", L"Refraction", settings.refraction);
     return out;
 }
@@ -116,16 +113,14 @@ std::wstring DefaultSettingsText() {
            L"Start=1\r\n"
            L"; Quick settings, notification center and context menus.\r\n"
            L"Flyouts=1\r\n"
-           L"; Title bars and frames of app windows.\r\n"
-           L"Windows=1\r\n"
+           L"; The tabs and address bar of File Explorer.\r\n"
+           L"FileExplorer=1\r\n"
            L"\r\n"
            L"[Glass]\r\n"
            L"; Frosting of what is behind the glass (0 to 30).\r\n"
            L"Blur=8\r\n"
            L"; Darkens the glass (lightens it in the light theme) so icons stay readable (0 to 100).\r\n"
            L"Tint=20\r\n"
-           L"; Brightness of the light on the glass edge (0 to 100).\r\n"
-           L"Highlight=0\r\n"
            L"; How far the glass edge bends what is behind it, in DIPs (0 to 40; 0 turns it off).\r\n"
            L"Refraction=24\r\n";
 }

@@ -17,12 +17,11 @@ struct Settings {
     bool taskbar = true;
     bool start = true;
     bool flyouts = true; // quick settings, notification center, context menus
-    bool windows = true; // app window title bars and frames
+    bool fileExplorer = true; // the top of File Explorer's windows: tabs and address bar
 
     // Look of the glass, in DIPs.
     float blur = 8.0f;       // frosting (Gaussian standard deviation), 0 to 30
     float tint = 20.0f;       // darkening (or lightening, in the light theme), 0 to 100 %
-    float highlight = 0.0f;   // brightness of the glow and sheen, 0 to 100 % (0: off)
     float refraction = 24.0f; // how far the edge bends the background, 0 to 40 (0: off)
 
     bool operator==(const Settings&) const = default;

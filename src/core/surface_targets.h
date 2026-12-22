@@ -55,14 +55,9 @@ enum class Background {
     // kept with its tint turned off and the whole glass is drawn over it,
     // under the content (Start, quick settings, notifications).
     UnderContent,
-    // The acrylic holds the content itself, so nothing can go between them:
-    // the acrylic takes the glass's tint, and the edge light is drawn over
-    // the content, clipped to the rounded corners (Alt+Tab, menus). For a
-    // filled shape (the taskbar's flyouts), the light goes on its parent,
-    // which holds only background layers. A Border with no child (jump
-    // lists) takes the light itself, under the content beside it.
-    TintAndEdgeLight,
-    // The acrylic fills the screen: it takes the glass's tint only (Task View).
+    // The acrylic holds the content itself or fills the screen, so nothing
+    // can go between them: the acrylic takes the glass's tint, and nothing
+    // of ours is drawn (Alt+Tab, Task View, menus, previews, jump lists).
     TintOnly,
 };
 

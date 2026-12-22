@@ -42,7 +42,6 @@ TEST(TheShapeFollowsRefractionAndThePrimaryScale) {
     CHECK_NEAR(plan.bend, 15.0f, 1e-4f);
     CHECK_NEAR(plan.band, 22.5f, 1e-4f);
     CHECK_NEAR(plan.radius, 5.0f, 1e-4f);
-    CHECK_NEAR(plan.dispersion, 0.3f, 1e-6f);
 
     Settings settings;
     settings.refraction = 10.0f;

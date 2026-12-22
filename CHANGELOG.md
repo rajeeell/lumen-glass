@@ -8,16 +8,30 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-23
+
+### Added
+
+- Glass on File Explorer's tabs and address bar, with its own switch
+  (`FileExplorer`). It is Windows' own acrylic, so it is frostier than the
+  taskbar and turns grey while another window is active.
+- The glass turns off while battery saver is on or Windows' transparency
+  effects are off, and comes back by itself.
+
 ### Fixed
 
+- Rainbow streaks along the edges of Start and the other glass, over
+  high-contrast wallpapers: the lens no longer bends colours apart.
+- Moving the Blur slider could take the edge refraction off the taskbar until
+  the settings were next read.
 - Quick settings had no glass when Windows ran a second `ShellHost.exe` (for
   Search): the module went to the wrong one.
 
 ### Changed
 
-- The glass is plain see-through by default: the edge light (`Highlight`) is
-  off. Turned up, it is a soft glow only; the bright one-pixel line along the
-  top of every panel is gone.
+- The glass is plain see-through: the light along its top edge is gone, and
+  with it the `Highlight` setting.
+- The `Windows` setting, which did nothing, is gone.
 
 ## [0.1.0] - 2026-12-08
 
@@ -75,5 +89,6 @@ The first preview of Lumen Glass.
 - The program is not code-signed, so Windows SmartScreen warns about an
   unknown publisher.
 
-[Unreleased]: https://github.com/rajeeell/lumen-glass/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/rajeeell/lumen-glass/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/rajeeell/lumen-glass/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/rajeeell/lumen-glass/releases/tag/v0.1.0

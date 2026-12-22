@@ -107,7 +107,6 @@ void ApplyLens(Handshake& handshake, const LensSetup& setup, const LensPlan& pla
     lens.band = plan.band;
     lens.bend = plan.bend;
     lens.radius = plan.radius;
-    lens.dispersion = plan.dispersion;
     lens.caches = setup.caches;
 }
 
