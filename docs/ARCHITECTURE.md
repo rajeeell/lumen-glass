@@ -24,7 +24,7 @@ lumen-glass.exe (controller, runs as the user)
   `StartMenuExperienceHost.exe` for Start, `ShellHost.exe` for quick settings
   and `ShellExperienceHost.exe` for notifications. All are drawn with XAML; the
   module finds their background elements and puts composition glass under
-  their content (blur, tint and edge light). Which elements belong to which
+  their content (blur and tint). Which elements belong to which
   surface is in `src/core/surface_targets.*`. Refraction needs the DWM
   renderer.
 - **DWM renderer.** Loaded into `dwm.exe`, the Windows compositor, which
@@ -76,5 +76,4 @@ it is wrong. So:
 
 ## Settings Lumen Glass respects
 
-Light and dark mode, transparency effects off, animation effects off, battery
-saver, and fullscreen apps.
+Light and dark mode, transparency effects off, and battery saver.

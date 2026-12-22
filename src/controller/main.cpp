@@ -20,6 +20,7 @@
 
 #include "controller/dwm_host_link.h"
 #include "controller/explorer_link.h"
+#include "controller/file_explorer_glass.h"
 #include "controller/settings_store.h"
 #include "controller/settings_window.h"
 #include "controller/startup_entry.h"
@@ -53,7 +54,7 @@ constexpr wchar_t kExerciseMessage[] = L"LumenGlass.Exercise";
 
 constexpr UINT kTrayCallback = WM_APP + 1;
 constexpr UINT kHostEnded = WM_APP + 2; // wParam: the surface whose host process ended
-constexpr UINT kForegroundChanged = WM_APP + 3; // wParam: the process id of the new foreground window
+constexpr UINT kForegroundChanged = WM_APP + 3; // wParam: the new foreground window's process id; lParam: the window
 constexpr UINT kLensChanged = WM_APP + 4;       // the DWM host changed the lens
 constexpr UINT_PTR kRetryTimerBase = 1; // one retry timer per surface: base + surface
 constexpr UINT_PTR kHostTimer = 64;     // while the DWM host starts
@@ -117,6 +118,23 @@ bool ShellUsesLightTheme() {
     return value != 0;
 }
 
+// Whether Windows shows transparency (Settings > Personalization > Colors >
+// Transparency effects). On if it cannot be read.
+bool TransparencyIsOn() {
+    DWORD value = 0;
+    DWORD size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                     L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS) {
+        return true;
+    }
+    return value != 0;
+}
+
+bool BatterySaverIsOn() {
+    SYSTEM_POWER_STATUS power{};
+    return GetSystemPowerStatus(&power) && power.SystemStatusFlag == 1;
+}
+
 // How the user sees each surface named, at the start of a sentence and in
 // the middle of one.
 const wchar_t* SurfaceTitle(Surface surface) {
@@ -174,7 +192,7 @@ void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG,
     if (object != OBJID_WINDOW || !window || !g_foregroundNotify) return;
     DWORD pid = 0;
     GetWindowThreadProcessId(window, &pid);
-    if (pid) PostMessageW(g_foregroundNotify, kForegroundChanged, pid, 0);
+    if (pid) PostMessageW(g_foregroundNotify, kForegroundChanged, pid, reinterpret_cast<LPARAM>(window));
 }
 
 // Whether a process runs the executable with this file name.
@@ -204,7 +222,7 @@ struct SurfaceState {
 // Whether the DWM host must read the settings again: it uses only these.
 bool SameLensSettings(const Settings& a, const Settings& b) {
     return a.enabled == b.enabled && a.taskbar == b.taskbar && a.start == b.start && a.flyouts == b.flyouts &&
-           a.windows == b.windows && a.refraction == b.refraction;
+           a.blur == b.blur && a.refraction == b.refraction;
 }
 
 class Controller final : private SettingsWindowOwner {
@@ -228,6 +246,7 @@ class Controller final : private SettingsWindowOwner {
         settingsWindow_.reset();
         for (SurfaceState& state : surfaces_) StopWatching(state);
         StopForegroundHook();
+        StopPowerNotice();
         if (hwnd_) DestroyWindow(hwnd_);
         if (classRegistered_) UnregisterClassW(kWindowClass, instance_);
     }
@@ -264,6 +283,8 @@ class Controller final : private SettingsWindowOwner {
         // When elevated, let Explorer (which is not) still reach us.
         if (taskbarCreated_) ChangeWindowMessageFilterEx(hwnd_, taskbarCreated_, MSGFLT_ALLOW, nullptr);
         for (SurfaceState& state : surfaces_) state.notify = hwnd_;
+        // Says when battery saver turns on or off, and once right away.
+        powerNotice_ = RegisterPowerSettingNotification(hwnd_, &GUID_POWER_SAVING_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE);
         // Only the normal copy runs the DWM host: there is one per user.
         if (useShell_ && startup_) {
             host_ = std::make_unique<DwmHostLink>(store_.FilePath(), hwnd_, kLensChanged, kHostTimer);
@@ -314,6 +335,7 @@ class Controller final : private SettingsWindowOwner {
         if (message == exerciseMessage_ && exerciseMessage_ != 0) {
             ReloadSettings();
             lightTheme_ = ShellUsesLightTheme();
+            transparency_ = TransparencyIsOn();
             if (HMENU menu = BuildMenu()) DestroyMenu(menu);
             tray_.ReloadImage();
             // The settings window, every tenth time: making it is slow, and
@@ -333,10 +355,13 @@ class Controller final : private SettingsWindowOwner {
 
         if (message == WM_SETTINGCHANGE && lParam &&
             std::wcscmp(reinterpret_cast<const wchar_t*>(lParam), L"ImmersiveColorSet") == 0) {
-            // Light or dark mode may have changed; the glass tint follows it.
+            // Light or dark mode may have changed (the glass tint follows
+            // it), or Windows' transparency was turned off or on.
             const bool light = ShellUsesLightTheme();
-            if (light != lightTheme_) {
+            const bool transparency = TransparencyIsOn();
+            if (light != lightTheme_ || transparency != transparency_) {
                 lightTheme_ = light;
+                transparency_ = transparency;
                 ApplyAll();
             }
             return 0;
@@ -377,9 +402,10 @@ class Controller final : private SettingsWindowOwner {
             if (host_) host_->Update(LensWanted(settings_));
             return 0;
         case kForegroundChanged:
-            // A window came to the front while a sandboxed surface was out of
-            // reach. If it is that surface's host, the surface just opened
-            // and its host is awake: try again now.
+            fileExplorer_.OnForeground(reinterpret_cast<HWND>(lParam));
+            // A sandboxed surface may be out of reach. If the window is that
+            // surface's host's, the surface just opened and its host is
+            // awake: try again now.
             for (SurfaceState& state : surfaces_) {
                 if (!NeedsForegroundHook(state)) continue;
                 if (!ProcessHasExecutable(static_cast<DWORD>(wParam), HostExecutable(state.surface))) continue;
@@ -388,6 +414,19 @@ class Controller final : private SettingsWindowOwner {
                 Apply(state);
             }
             return 0;
+        case WM_POWERBROADCAST: {
+            const auto* setting = reinterpret_cast<const POWERBROADCAST_SETTING*>(lParam);
+            if (wParam != PBT_POWERSETTINGCHANGE || !setting ||
+                !IsEqualGUID(setting->PowerSetting, GUID_POWER_SAVING_STATUS)) {
+                return TRUE;
+            }
+            const bool saver = BatterySaverIsOn();
+            if (saver != batterySaver_) {
+                batterySaver_ = saver;
+                ApplyAll();
+            }
+            return TRUE;
+        }
         case WM_COMMAND:
             // The menu runs its commands directly; this lets tests run them too.
             if (HIWORD(wParam) == 0 && lParam == 0) RunCommand(LOWORD(wParam));
@@ -414,7 +453,9 @@ class Controller final : private SettingsWindowOwner {
                 StopWatching(state);
                 if (state.link) state.link->Restore(); // leave the shell as Windows draws it
             }
+            fileExplorer_.Set(false);
             StopForegroundHook();
+            StopPowerNotice();
             if (host_) host_->Stop(); // the host pauses the lens: DWM draws its own blur again
             tray_.Hide();
             PostQuitMessage(kExitOk);
@@ -524,9 +565,12 @@ class Controller final : private SettingsWindowOwner {
         return false;
     }
 
+    // Glass steps aside when Windows drops its own transparency.
+    bool Paused() const { return batterySaver_ || !transparency_; }
+
     // The crash guard keeps the module out of a surface once it turned off.
     bool Wanted(const SurfaceState& state) const {
-        return settings_.enabled && SurfaceSetting(state.surface) && !state.guard.off;
+        return settings_.enabled && !Paused() && SurfaceSetting(state.surface) && !state.guard.off;
     }
 
     void ApplyAll() {
@@ -534,6 +578,10 @@ class Controller final : private SettingsWindowOwner {
             state.retries = 0;
             Apply(state);
         }
+        // Test copies (--no-explorer) leave the user's windows alone.
+        fileExplorer_.Set(useShell_ && settings_.enabled && settings_.fileExplorer && !Paused());
+        UpdateForegroundHook();
+        ShowStatus();
     }
 
     // Brings one surface in line with the settings. Its process may still be
@@ -569,11 +617,11 @@ class Controller final : private SettingsWindowOwner {
                state.result != ExplorerLink::Result::Ok;
     }
 
-    // While such a surface is wanted but out of reach, watch which window
-    // comes to the front (see kForegroundChanged). Costs nothing otherwise:
-    // the hook exists only then.
+    // Watches which window comes to the front (see kForegroundChanged) while
+    // such a surface is wanted but out of reach, or File Explorer's windows
+    // have glass, which new ones need too. The hook exists only then.
     void UpdateForegroundHook() {
-        bool needed = false;
+        bool needed = fileExplorer_.On();
         for (const SurfaceState& state : surfaces_) needed = needed || NeedsForegroundHook(state);
         if (needed && !foregroundHook_ && hwnd_) {
             g_foregroundNotify = hwnd_;
@@ -590,6 +638,11 @@ class Controller final : private SettingsWindowOwner {
         g_foregroundNotify = nullptr;
     }
 
+    void StopPowerNotice() {
+        if (powerNotice_) UnregisterPowerSettingNotification(powerNotice_);
+        powerNotice_ = nullptr;
+    }
+
     std::wstring Tooltip() const {
         std::wstring text = std::wstring(kProductName) + L" " LUMEN_VERSION_WSTRING L"\n";
         switch (status_) {
@@ -601,6 +654,8 @@ class Controller final : private SettingsWindowOwner {
             break;
         }
         if (!settings_.enabled) return text + L"Off (turned off in settings)";
+        if (batterySaver_) return text + L"Paused while battery saver is on";
+        if (!transparency_) return text + L"Paused: Windows' transparency effects are off";
         std::vector<std::wstring> problems;
         if (saveFailed_) problems.push_back(L"Settings could not be saved");
         for (const SurfaceState& state : surfaces_) {
@@ -813,6 +868,10 @@ class Controller final : private SettingsWindowOwner {
     bool aboutOpen_ = false;
     std::unique_ptr<StartupEntry> startup_; // null for test instances
     bool lightTheme_ = ShellUsesLightTheme();
+    bool transparency_ = TransparencyIsOn();
+    bool batterySaver_ = BatterySaverIsOn();
+    HPOWERNOTIFY powerNotice_ = nullptr;
+    FileExplorerGlass fileExplorer_;
     SurfaceState surfaces_[std::size(kAllSurfaces)]; // indexed by Surface
     std::unique_ptr<DwmHostLink> host_;              // the normal copy's, once the window exists
     bool lensEpoch_ = false;                         // flipped each time the lens in DWM changes

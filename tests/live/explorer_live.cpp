@@ -206,7 +206,6 @@ int wmain(int argc, wchar_t** argv) {
     GlassLook looks[2];
     looks[1].blur = 20.0f;
     looks[1].tint = 0.5f;
-    looks[1].highlight = 1.0f;
     auto cycle = [&](int i) {
         if (link.Apply(true, &looks[i % 2]) != ExplorerLink::Result::Ok) return false;
         return link.Apply(true, &looks[(i + 1) % 2]) == ExplorerLink::Result::Ok;

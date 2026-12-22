@@ -336,27 +336,6 @@ void Paint(const wuc::Compositor& compositor, GlassSlot& slot, const GlassLayer&
             slot.lensEpoch = layer.lensEpoch;
         }
         break;
-    case GlassLayer::Kind::Gradient: {
-        auto brush = slot.painted && slot.kind == GlassLayer::Kind::Gradient
-                         ? slot.sprite.Brush().as<wuc::CompositionLinearGradientBrush>()
-                         : nullptr;
-        if (!brush) {
-            brush = compositor.CreateLinearGradientBrush();
-            brush.StartPoint({0.0f, 0.0f});
-            brush.EndPoint({0.0f, 1.0f});
-            brush.ColorStops().Append(compositor.CreateColorGradientStop());
-            brush.ColorStops().Append(compositor.CreateColorGradientStop());
-            slot.sprite.Brush(brush);
-        }
-        const auto stops = brush.ColorStops();
-        const auto start = stops.GetAt(0);
-        start.Offset(0.0f);
-        start.Color(ToColor(layer.color));
-        const auto end = stops.GetAt(1);
-        end.Offset(layer.gradientEnd);
-        end.Color(ToColor(layer.endColor));
-        break;
-    }
     case GlassLayer::Kind::Solid: {
         auto brush = slot.painted && slot.kind == GlassLayer::Kind::Solid
                          ? slot.sprite.Brush().as<wuc::CompositionColorBrush>()
@@ -371,13 +350,7 @@ void Paint(const wuc::Compositor& compositor, GlassSlot& slot, const GlassLayer&
     }
     slot.kind = layer.kind;
     slot.painted = true;
-    if (layer.height > 0.0f) {
-        slot.sprite.RelativeSizeAdjustment({1.0f, 0.0f});
-        slot.sprite.Size({0.0f, layer.height});
-    } else {
-        slot.sprite.RelativeSizeAdjustment({1.0f, 1.0f});
-        slot.sprite.Size({0.0f, 0.0f});
-    }
+    slot.sprite.RelativeSizeAdjustment({1.0f, 1.0f});
 }
 
 // Puts our layer into its panel as the first child, under the panel's
@@ -459,28 +432,6 @@ PanelShape ShapeOf(const wux::Thickness& thickness, const wux::CornerRadius& rad
     return shape;
 }
 
-// The corner radius a filled rectangle is drawn with: its own, or else that
-// of the nearest rounded control or border above it, which clips it (the
-// taskbar's flyouts are rounded by their background control).
-float RoundingOf(const wux::Shapes::Rectangle& rectangle) {
-    if (rectangle.RadiusX() > 0.0) return static_cast<float>(rectangle.RadiusX());
-    wux::DependencyObject current = wux::Media::VisualTreeHelper::GetParent(rectangle);
-    for (int depth = 0; current && depth < 4; ++depth) {
-        wux::CornerRadius radius{};
-        if (const auto control = current.try_as<wux::Controls::Control>()) {
-            radius = control.CornerRadius();
-        } else if (const auto border = current.try_as<wux::Controls::Border>()) {
-            radius = border.CornerRadius();
-        } else if (const auto grid = current.try_as<wux::Controls::Grid>()) {
-            radius = grid.CornerRadius();
-        }
-        const double largest = std::max({radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft});
-        if (largest > 0.0) return static_cast<float>(largest);
-        current = wux::Media::VisualTreeHelper::GetParent(current);
-    }
-    return 0.0f;
-}
-
 // Makes sure `glass` is our container, attached where it belongs for
 // `background`. XAML draws an element's child visual above the element's own
 // content and below the elements after it, so the glass goes on:
@@ -488,9 +439,7 @@ float RoundingOf(const wux::Shapes::Rectangle& rectangle) {
 //            background layers and sits under the icons;
 //   a panel with no children (Start, pop-up notifications): the panel;
 //   a Grid with content (quick settings, the notification center): our layer
-//            in that Grid;
-//   TintAndEdgeLight (Alt+Tab, menus): the Border itself, so the edge light
-//            is drawn over its content.
+//            in that Grid.
 // Returns false, changing nothing, if that place is used by someone else's
 // visual or the panel is of a kind we do not handle (glass or nothing).
 bool EnsureGlass(Part part, const wux::UIElement& background, std::shared_ptr<GlassState>& glass) {
@@ -509,18 +458,6 @@ bool EnsureGlass(Part part, const wux::UIElement& background, std::shared_ptr<Gl
     const Background kind = BackgroundOf(part);
     if (kind == Background::Hidden) {
         host = wux::Media::VisualTreeHelper::GetParent(background).try_as<wux::FrameworkElement>();
-    } else if (kind == Background::TintAndEdgeLight) {
-        if (const auto border = background.try_as<wux::Controls::Border>()) {
-            host = border;
-            shape = ShapeOf(border.BorderThickness(), border.CornerRadius());
-        } else if (const auto rectangle = background.try_as<wux::Shapes::Rectangle>()) {
-            // A taskbar flyout: the light goes on the rectangle's parent,
-            // which holds only the background layers.
-            host = wux::Media::VisualTreeHelper::GetParent(background).try_as<wux::FrameworkElement>();
-            shape = PanelShape{0.0f, RoundingOf(rectangle)};
-        } else {
-            return false;
-        }
     } else if (kind == Background::TintOnly) {
         return false; // draws nothing
     } else if (const auto border = background.try_as<wux::Controls::Border>()) {
@@ -587,9 +524,6 @@ void ShowGlass(GlassState& state, Part part) {
         break;
     case Background::UnderContent:
         layers = PanelGlassLayers(look);
-        break;
-    case Background::TintAndEdgeLight:
-        layers = EdgeLightLayers(look);
         break;
     case Background::TintOnly:
         break;

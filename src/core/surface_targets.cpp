@@ -115,7 +115,6 @@ Background BackgroundOf(Part part) {
     case Part::Menu:
     case Part::TaskbarFlyout:
     case Part::JumpList:
-        return Background::TintAndEdgeLight;
     case Part::TaskView:
         return Background::TintOnly;
     }

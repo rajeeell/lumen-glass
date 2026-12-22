@@ -62,7 +62,7 @@ TEST(TheTaskbarAndItsFlyoutsShareABackgroundName) {
     CHECK(parts.size() == 2 && parts[0] == Part::Taskbar && parts[1] == Part::TaskbarFlyout);
     CHECK(IsPartRootType(Part::TaskbarFlyout, L"Taskbar.FlyoutFrame"));
     CHECK(!IsPartRootType(Part::TaskbarFlyout, L"Taskbar.TaskbarFrame"));
-    CHECK(BackgroundOf(Part::TaskbarFlyout) == Background::TintAndEdgeLight);
+    CHECK(BackgroundOf(Part::TaskbarFlyout) == Background::TintOnly);
     // Every other background has one candidate, the same as BackgroundCandidate.
     CHECK(BackgroundCandidates(L"Windows.UI.Xaml.Controls.Border", L"AcrylicBorder").size() == 1);
     CHECK(BackgroundCandidates(L"Windows.UI.Xaml.Controls.Border", L"",
@@ -78,7 +78,7 @@ TEST(JumpListsAreFoundInTheNotificationsHost) {
     CHECK(IsPartRootType(Part::JumpList, L"JumpViewUI.TaskbarJumpListFrame"));
     CHECK(!IsPartRootType(Part::Notifications, L"JumpViewUI.TaskbarJumpListFrame"));
     CHECK(SurfaceOfPart(Part::JumpList) == Surface::Notifications);
-    CHECK(BackgroundOf(Part::JumpList) == Background::TintAndEdgeLight);
+    CHECK(BackgroundOf(Part::JumpList) == Background::TintOnly);
     CHECK(std::wstring_view(PartName(Part::JumpList)) == L"jump-list");
 }
 
@@ -91,8 +91,8 @@ TEST(EachPartHasItsProcessAndItsWayOfGlass) {
     CHECK(BackgroundOf(Part::Start) == Background::UnderContent);
     CHECK(BackgroundOf(Part::QuickSettings) == Background::UnderContent);
     CHECK(BackgroundOf(Part::Notifications) == Background::UnderContent);
-    CHECK(BackgroundOf(Part::AltTab) == Background::TintAndEdgeLight);
-    CHECK(BackgroundOf(Part::Menu) == Background::TintAndEdgeLight);
+    CHECK(BackgroundOf(Part::AltTab) == Background::TintOnly);
+    CHECK(BackgroundOf(Part::Menu) == Background::TintOnly);
     CHECK(BackgroundOf(Part::TaskView) == Background::TintOnly);
     for (const Part a : kAllParts) {
         for (const Part b : kAllParts) CHECK((std::wstring_view(PartName(a)) == PartName(b)) == (a == b));

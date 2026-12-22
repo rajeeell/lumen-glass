@@ -234,10 +234,10 @@ SettingsWindow::SettingsWindow(HINSTANCE instance, int iconResource, SettingsWin
         {kTaskbar, L"Taskbar", L"Also Alt+Tab, Task View, menus and window previews"},
         {kStart, L"Start menu"},
         {kFlyouts, L"Quick settings and notifications", L"Also the taskbar's jump lists"},
+        {kFileExplorer, L"File Explorer", L"The tabs and address bar of the window you are using"},
         {0, L"Look"},
         {kBlur, L"Blur", L"How much what is behind the glass is frosted", true, 30},
         {kTint, L"Tint", L"Keeps text on the glass readable", true, 100},
-        {kHighlight, L"Edge light", L"Brightness of a soft light under the top edge", true, 100},
         {kRefraction, L"Refraction",
          L"How far the glass edge bends what is behind it. Windows asks for administrator rights the first time.",
          true, 40},
@@ -500,8 +500,6 @@ float* SettingsWindow::SliderValue(int id) {
         return &settings_.blur;
     case kTint:
         return &settings_.tint;
-    case kHighlight:
-        return &settings_.highlight;
     case kRefraction:
         return &settings_.refraction;
     }
@@ -518,6 +516,8 @@ bool* SettingsWindow::ToggleValue(int id) {
         return &settings_.start;
     case kFlyouts:
         return &settings_.flyouts;
+    case kFileExplorer:
+        return &settings_.fileExplorer;
     }
     return nullptr;
 }
@@ -535,7 +535,7 @@ std::wstring SettingsWindow::ValueText(const Item& item) const {
     const long number = std::lround(*value);
     if (number == 0 && item.id != kTint) return L"Off";
     std::wstring text = std::to_wstring(number);
-    if (item.id == kTint || item.id == kHighlight) text += L"%";
+    if (item.id == kTint) text += L"%";
     return text;
 }
 
@@ -847,9 +847,7 @@ void SettingsWindow::OnCommand(int id, int code) {
     if (code != BN_CLICKED) return;
     switch (id) {
     case kReset: {
-        Settings defaults;
-        defaults.windows = settings_.windows; // not shown here, so left as it is
-        settings_ = defaults;
+        settings_ = Settings{};
         SyncControls();
         UpdateEnabled();
         InvalidateRect(hwnd_, nullptr, FALSE);

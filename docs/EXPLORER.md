@@ -84,15 +84,11 @@ Bottom to top:
 | --- | --- |
 | Backdrop | What is behind the taskbar, blurred (`Blur`) and with its colours made a little richer (saturation 1.5): a composition backdrop brush through a Gaussian blur and a colour matrix effect |
 | Tint | Black in dark mode, white in light mode, at `Tint` percent, so icons stay readable on any wallpaper |
-| Sheen | A soft white gradient over the top 60% |
-| Glow | A thin white gradient under the top edge |
 
-`Highlight` scales the sheen and glow together; at 0, the default, neither is
-drawn. The look (blur, tint,
-highlight and light or dark mode) reaches the module packed into the
-message that turns the glass on (`PackGlassRequest` in
-[`glass_look.h`](../src/core/glass_look.h)): blur to 0.1, tint and highlight
-to 0.1%. The module checks every value again after unpacking.
+The look (blur, tint and light or dark mode) reaches the module packed into
+the message that turns the glass on (`PackGlassRequest` in
+[`glass_look.h`](../src/core/glass_look.h)): blur to 0.1, tint to 0.1%. The
+module checks every value again after unpacking.
 
 Every object is made once and kept. Attaching a child visual costs Explorer
 memory each time, and so do new sprites and brushes, so:
@@ -184,8 +180,6 @@ layers:
 | --- | --- |
 | Backdrop | The blurred desktop, blurred again by `Blur` and made more vivid (saturation 1.5) |
 | Tint | As on the taskbar but stronger (a quarter of the way from `Tint` to opaque), because Start shows small text over busy wallpapers |
-| Sheen | A soft white gradient over the top 30% |
-| Glow | A thin white gradient under the top edge |
 
 The recipe is `PanelGlassLayers` in
 [`src/core/glass_look.cpp`](../src/core/glass_look.cpp), unit tested like the
@@ -250,9 +244,8 @@ The taskbar's jump lists (right-click a taskbar button) are drawn by the same
 process, under `JumpViewUI.TaskbarJumpListFrame`. Their background is
 `Border JumpListRestyledAcrylic`, a rounded acrylic with no child: the list
 of items sits beside it in the same `Grid`, above it. Like Alt+Tab and the
-menus, a jump list keeps its acrylic, which takes the glass's tint, and gets
-the edge light; the light goes on the `Border` itself, so it is drawn under
-the items. Jump lists follow the `Flyouts` setting.
+menus, a jump list keeps its acrylic, which takes the glass's tint. Jump
+lists follow the `Flyouts` setting.
 
 Windows can run more than one `ShellHost.exe`. The one with quick settings is
 started without arguments; one started as `shellhost.exe loadComponent ...`
@@ -300,23 +293,36 @@ Each is drawn with Windows' acrylic, which shows what is behind the window
 and which the lens in DWM bends (see [SURFACES.md](SURFACES.md)). Unlike
 Start's, Alt+Tab's and the menus' acrylic `Border`s hold the content
 themselves, so nothing can be put between the acrylic and the content, and
-the module does not rearrange Windows' elements. So:
+the module does not rearrange Windows' elements. Nothing of ours is drawn
+there:
 
 - **Tint.** The acrylic brush takes the glass's tint: black (white in the
   light theme) at the strength of the panels' tint layer, with the
   acrylic's luminosity layer off, so the glass is clearer and darker than
   Windows' grey. Windows' values are noted and put back exactly when the
   glass turns off, as for Start (menus share one brush, which is counted).
-- **Edge light.** A child visual on the `Border` (for a preview, on the
-  `Grid` that holds only its background layers) with the glow under the top
-  edge, clipped to the rounded corners. Over the content, which is why there is no sheen: the light is
-  a thin band along the top edge only.
-- **Task View** fills the screen, so it takes the tint only.
 
 A menu's background has no name; the module looks up the parent's type only
 for unnamed `Border`s in explorer.exe. Live run (build 26300, 125%): each
 part changed with the glass on and matched its first screenshot exactly
 after Lumen Glass quit (Alt+Tab up to the live thumbnails behind it).
+
+## File Explorer's windows
+
+File Explorer leaves the area behind its tabs and address bar to a material
+that Windows draws behind the window: Mica's tabbed kind (backdrop type 4, on
+build 26300). `src/controller/file_explorer_glass.*` asks for acrylic (type 3)
+there instead, with `DwmSetWindowAttribute` on each `CabinetWClass` window.
+That works from another process, so nothing is loaded into File Explorer and
+the controller keeps a hook only for windows coming to the front, to reach
+new ones. Off, and on quit, every window gets its own type back.
+
+- The acrylic is Windows' own and much frostier than the taskbar's glass
+  (about twice as strong a blur as Start's), so the lens leaves it alone.
+- Windows draws it as plain grey while the window is not the active one.
+- Other apps: Edge accepts the attribute too, and paints its tab strip
+  opaque over it. Standard title bars drawn by Windows do show it, but few
+  apps still have one, so only File Explorer gets it.
 
 ## Safety rules
 

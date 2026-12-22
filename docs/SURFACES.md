@@ -7,7 +7,7 @@ two routes:
 
 - **The Explorer module** reaches XAML in explorer.exe and in the shell's
   other XAML hosts (see [EXPLORER.md](EXPLORER.md)). It gives a surface the
-  glass's tint, vibrancy and edge lighting.
+  glass's tint and vibrancy.
 - **The lens in DWM** works on DWM's blur kernels (see [DWM.md](DWM.md)). It
   bends the kernels of the blur strengths it is given, so it reaches
   every surface drawn with a kernel it knows, whatever process owns the
@@ -75,7 +75,7 @@ once. The number of draws says nothing about how big a surface is.
   roadmap's non-goals).
 - **Most of the rest is XAML in explorer.exe.** Window previews, Alt+Tab,
   Task View and the Win+X menu belong to explorer.exe, which the Explorer
-  module is already in. It gives them the glass's tint and edge light (see
+  module is already in. It gives them the glass's tint (see
   [EXPLORER.md](EXPLORER.md#alt-tab-task-view-menus-and-previews)).
 
 ## On screen
@@ -111,5 +111,6 @@ moving pattern.
 The lens marks kernels by their strength, so it bends every surface
 blurred as strongly as one it is given, not only Lumen Glass's. For the shell this is the goal.
 App windows that use acrylic of the same strength would be bent too. Whether
-any do, and whether that is wanted, is still open. Per-app exclusions are on
-the [roadmap](ROADMAP.md).
+any do, and whether that is wanted, is still open. The acrylic File Explorer
+gets (see [EXPLORER.md](EXPLORER.md#file-explorers-windows)) is much stronger,
+so it is not bent.

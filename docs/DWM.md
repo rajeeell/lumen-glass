@@ -487,7 +487,7 @@ the surfaces that are on and each display's scale it makes the plan: a σ
 range for the taskbar on each display (Blur × scale ÷ 2, 2% each way), one
 for the shell's acrylic and Widgets (10.4 to 11.4 DIPs), and the shape from
 the primary display's scale: the bend is `Refraction` in texels, the band
-1.5 times that, the corners 8 DIPs round, dispersion 0.3. `Refraction=0`, the
+1.5 times that, the corners 8 DIPs round, no dispersion. `Refraction=0`, the
 master switch off, or no surface the lens reaches means no bending. It finds
 the two watched entries and the shader caches in this build of
 `dwmcore.dll` from its symbols, which it downloads from Microsoft's symbol
@@ -548,7 +548,9 @@ the first 24 exactly. `--uninstall` removed the task and the copies.
 - **Dispersion.** Inside the band, red is read from a little less far out
   than the lens bends and blue from a little further (`--dispersion`, a
   share of the bend), so edges pick up a faint fringe. It costs two more
-  blurs, only for pixels in the band.
+  blurs, only for pixels in the band. Only the
+  trial tool still turns it on: at 0.3, the first choice, high-contrast
+  wallpapers got rainbow streaks along every edge of Start.
 - **Narrower on small glass.** The band is at most half of the glass's
   shorter half-size, measured in the kernel from the rectangle it blurs, and
   the bend narrows with it (`kMaxBandShare`). Without it, a jump list about
@@ -561,8 +563,7 @@ the first 24 exactly. `--uninstall` removed the task and the copies.
   white in the blur, came out at about 1.5% brightness on Start: DWM lays the
   acrylic's tint over the blur, and that hides most of anything the blur
   adds. Refraction and dispersion only move colours, which the tint keeps. A
-  highlight belongs in the layer above the tint, where the Explorer module
-  already draws edge lighting.
+  highlight would belong in a layer above the tint.
 
 ### What it costs
 

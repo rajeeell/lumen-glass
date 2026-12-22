@@ -39,9 +39,9 @@ feedback; open an issue to discuss anything here.
   - [ ] Refraction still to check: window previews, and Search. Jump
         lists blur so strongly that nothing behind them shows, so their
         bend cannot be seen
-  - [x] Tint and edge lighting on the XAML surfaces in Explorer: window
+  - [x] Tint on the XAML surfaces in Explorer: window
         previews, Alt+Tab, Task View and the Win+X menu
-  - [x] Tint and edge lighting on jump lists
+  - [x] Tint on jump lists
   - [ ] WinUI 3 surfaces, which the Explorer module cannot reach (it works
         with Windows' own XAML): File Explorer's context menus (drawn in
         `Microsoft.UI.Content.PopupWindowSiteBridge` windows in
@@ -52,9 +52,9 @@ feedback; open an issue to discuss anything here.
 
 ## 0.3 — App windows
 
-- [ ] Glass title bars and frames on all windows
-- [ ] Glass behind apps that use Mica or Acrylic backgrounds
-- [ ] Per-app exclusions
+- [x] Glass on File Explorer's tabs and address bar (Windows' own acrylic)
+- Not planned: other apps. Most paint their own title bars over anything
+  behind them (tried on Edge), so the glass would show in few of them
 
 ## Later
 

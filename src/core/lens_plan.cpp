@@ -47,7 +47,6 @@ LensPlan PlanLens(const Settings& raw, const std::vector<float>& rawScales) {
     plan.bend = Texels(settings.refraction, primary);
     plan.band = plan.bend * 1.5f;
     plan.radius = Texels(kCornerRadius, primary);
-    plan.dispersion = kDispersion;
     return plan;
 }
 

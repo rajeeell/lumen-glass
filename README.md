@@ -1,14 +1,14 @@
 # Lumen Glass
 
 Liquid-glass style transparency for the whole Windows 11 desktop: the taskbar,
-the Start menu, system flyouts and app windows.
+the Start menu, system flyouts and File Explorer.
 
 > **Status: preview.** The taskbar, Start menu, quick settings, the
 > notification center, Alt+Tab, Task View, the shell's menus, jump lists and
-> window previews have glass: frosted, tinted and lit at the edge, following
-> light and dark mode, with edge refraction drawn in the compositor. App
-> windows and File Explorer's menus are not covered yet; see the
-> [roadmap](docs/ROADMAP.md).
+> window previews have glass: frosted and tinted, following light and dark
+> mode, with edge refraction drawn in the compositor. File Explorer has
+> Windows' own acrylic behind its tabs and address bar. Its menus and other
+> apps are not covered; see the [roadmap](docs/ROADMAP.md).
 
 ## Try it
 
@@ -21,7 +21,7 @@ the Start menu, system flyouts and app windows.
    `lumen-dwm-host.exe` and `lumen-dwm.dll`) together in one folder and run
    `lumen-glass.exe`. A tray icon appears and the shell turns to glass. Click the tray icon (or run `lumen-glass.exe` again)
    to open the settings: switches for each part of the shell, sliders for
-   blur, tint, edge light and refraction, and **Start with Windows**.
+   blur, tint and refraction, and **Start with Windows**.
    Changes show at once.
 3. Right-click the tray icon and choose **Quit** to turn it off. The taskbar
    goes back to exactly how Windows draws it.
@@ -41,11 +41,11 @@ Lumen Glass replaces Windows' flat backgrounds with glass that blurs and
 | --- | --- |
 | Taskbar, Start menu, quick settings, notification center, Alt+Tab, Task View, the shell's menus, jump lists, window previews | A module in the shell's own processes that puts glass under their content |
 | Edge refraction on the shell | A lens inside the Windows compositor (`dwm.exe`) that bends the backdrop along the glass's edge |
-| App windows (title bars, frames, and apps that use Mica or Acrylic) | Planned: the same compositor renderer ([roadmap](docs/ROADMAP.md)) |
+| File Explorer (tabs and address bar) | Windows' own acrylic, asked for from outside: frostier than the rest, no refraction, and grey while another window is active |
 
-**What it can't do:** most apps paint their own solid backgrounds, so on app
-windows the glass shows in the title bar and frame, not across the whole app.
-No tool can change how an app draws its own content.
+**What it can't do:** most apps paint their own title bars and backgrounds
+over anything behind them, so app windows other than File Explorer stay as
+they are. No tool can change how an app draws its own content.
 
 ## Design goals
 
@@ -56,8 +56,7 @@ No tool can change how an app draws its own content.
 | Animations | paced to the display's refresh rate, then back to idle |
 | Leaks | none: memory and handle counts stay flat in long soak tests |
 | Safety | if anything looks wrong (unknown Windows build, missing symbols), Lumen Glass unhooks itself and Windows looks as it did before |
-| Games and fullscreen apps | the effect steps aside |
-| Battery saver, reduced motion, transparency off | respected automatically |
+| Battery saver, transparency effects off | the glass turns off, and comes back by itself |
 
 ## Requirements
 

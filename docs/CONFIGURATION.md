@@ -17,9 +17,9 @@ Click the tray icon, choose **Settings** from its menu, or run
 - **Glass**, the master switch (`Enabled`). The other settings are greyed
   out while it is off.
 - **Where**: Taskbar (with Alt+Tab, Task View, menus and window previews),
-  Start menu, and quick settings and notifications (with jump lists).
-- **Look**: sliders for Blur, Tint, Edge light (`Highlight`) and
-  Refraction. Clicking a slider moves it to that point; the arrow keys,
+  Start menu, quick settings and notifications (with jump lists), and File
+  Explorer.
+- **Look**: sliders for Blur, Tint and Refraction. Clicking a slider moves it to that point; the arrow keys,
   Page Up, Page Down, Home and End work too.
 - **Start with Windows** (only in the normal copy, not one started with
   `--instance`).
@@ -34,10 +34,6 @@ and frees everything it used when it closes.
 To edit the file by hand instead, choose **Open settings file**, save your
 changes, then choose **Reload settings** from the tray icon's menu.
 
-> **Preview note:** every setting works except `Windows` (glass on app
-> windows), which is read but takes effect in a later release; see the
-> [roadmap](ROADMAP.md).
-
 ## Settings
 
 ```ini
@@ -48,29 +44,29 @@ Enabled=1
 Taskbar=1
 Start=1
 Flyouts=1
-Windows=1
+FileExplorer=1
 
 [Glass]
 Blur=8
 Tint=20
-Highlight=0
 Refraction=24
 ```
 
 | Section | Key | Values | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `General` | `Enabled` | on/off | `1` | Master switch. `0` turns every effect off. |
-| `Surfaces` | `Taskbar` | on/off | `1` | Glass on the taskbar, and a tint and edge light on Alt+Tab, Task View, Explorer's menus (Win+X) and the window previews ([how](EXPLORER.md#alt-tab-task-view-menus-and-previews)) |
+| `Surfaces` | `Taskbar` | on/off | `1` | Glass on the taskbar, and a tint on Alt+Tab, Task View, Explorer's menus (Win+X) and the window previews ([how](EXPLORER.md#alt-tab-task-view-menus-and-previews)) |
 | `Surfaces` | `Start` | on/off | `1` | Glass on the Start menu and its side panel ([how](EXPLORER.md#the-start-menu)). Start is tinted a little more than the taskbar, for its small text |
 | `Surfaces` | `Flyouts` | on/off | `1` | Glass on quick settings, the notification center, pop-up notifications and the taskbar's jump lists |
-| `Surfaces` | `Windows` | on/off | `1` | Glass on app title bars and frames (not yet: a later release) |
+| `Surfaces` | `FileExplorer` | on/off | `1` | Glass on the tabs and address bar of File Explorer's windows ([how](EXPLORER.md#file-explorers-windows)). It is Windows' own acrylic: `Blur`, `Tint` and `Refraction` do not change it, and it is grey while another window is active |
 | `Glass` | `Blur` | 0 to 30 | `8` | How frosted the glass is (the blur's standard deviation, in DIPs). `0` is clear glass |
 | `Glass` | `Tint` | 0 to 100 | `20` | How much the glass darkens what is behind it (lightens it in the light theme), so icons and text stay readable |
-| `Glass` | `Highlight` | 0 to 100 | `0` | Brightness of the light on the glass: a soft glow under the top edge and a broad sheen. `0` is plain see-through glass |
 | `Glass` | `Refraction` | 0 to 40 | `24` | How far the glass edge bends what is behind it, in DIPs, on the taskbar, Start and the flyouts ([how](DWM.md)). Needs the DWM host: the first time, Lumen Glass asks once for administrator rights to set it up ([why](DWM.md#how-lumen-glass-starts-the-host)). `0` turns it off |
 
 The glass follows Windows' light or dark mode (Settings > Personalization >
-Colors) and changes when you switch.
+Colors) and changes when you switch. While battery saver is on, or
+**Transparency effects** are off there, all glass turns off, and it comes back
+by itself. The tray icon's tooltip says so.
 
 ## How the file is read
 

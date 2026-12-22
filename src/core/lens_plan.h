@@ -27,7 +27,7 @@ struct LensPlan {
     float band = 0.0f;
     float bend = 0.0f;
     float radius = 0.0f;
-    float dispersion = 0.0f;
+
 };
 
 // The most ranges the module takes (kLensKernels).
@@ -45,9 +45,6 @@ inline constexpr float kOwnBlurSlack = 0.02f;
 
 // Windows 11's corner radius for flyouts and Start, in DIPs.
 inline constexpr float kCornerRadius = 8.0f;
-
-// How far apart red and blue bend, as a share of the bend.
-inline constexpr float kDispersion = 0.3f;
 
 // The plan for these settings and these displays (each display's scale:
 // 1.0 at 96 DPI, 1.25 at 120). The shape follows the first scale (the

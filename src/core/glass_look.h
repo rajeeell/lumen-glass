@@ -18,7 +18,6 @@ namespace lumen {
 struct GlassLook {
     float blur = 8.0f;       // frosting, in DIPs (Gaussian standard deviation), 0 to 30
     float tint = 0.2f;       // strength of the dark (or light) tint, 0 to 1
-    float highlight = 0.0f;  // strength of the glow and sheen, 0 to 1 (0: off)
     bool lightTheme = false; // Windows' taskbar uses the light theme
     // Flipped by the controller when the lens in DWM changes. DWM fills an
     // effect's constants only when they change, so a backdrop it already
@@ -44,7 +43,7 @@ struct GlassRequest {
 
 // The request in 32 bits, so it fits in one posted window message: a shell
 // process may be suspended, and a posted message waits for it to resume
-// where a sent one fails. Blur keeps 0.1 DIP, tint and highlight 0.1%.
+// where a sent one fails. Blur keeps 0.1 DIP, tint 0.1%.
 uint32_t PackGlassRequest(const GlassRequest& request);
 GlassRequest UnpackGlassRequest(uint32_t packed);
 
@@ -57,13 +56,9 @@ struct GlassLayer {
     enum class Kind {
         Backdrop, // what is behind the taskbar, blurred and made more vivid
         Solid,    // one colour
-        Gradient, // vertical gradient from `color` at the top to `endColor`
     };
     Kind kind = Kind::Solid;
-    float height = 0.0f;      // DIPs from the top edge; 0 means the full height
-    Rgba color{};             // Solid, and the gradient's start
-    Rgba endColor{};          // Gradient: colour at `gradientEnd`
-    float gradientEnd = 1.0f; // Gradient: where it reaches endColor, 0 to 1 of the height
+    Rgba color{};             // Solid
     float blur = 0.0f;        // Backdrop
     float saturation = 1.0f;  // Backdrop: 1 = unchanged, above 1 = more vivid
     bool lensEpoch = false;   // Backdrop: GlassLook::lensEpoch; a change makes the brush anew
@@ -75,8 +70,8 @@ struct GlassLayer {
 std::vector<GlassLayer> TaskbarGlassLayers(const GlassLook& look);
 
 // Layers for a panel that holds text, such as the Start menu: the same glass
-// with a stronger tint, so text stays readable, and a shorter sheen. The
-// module clips it to the panel's corners.
+// with a stronger tint, so text stays readable. The module clips it to the
+// panel's corners.
 std::vector<GlassLayer> PanelGlassLayers(const GlassLook& look);
 
 // The tint given to Windows' own acrylic on a surface where nothing can go
@@ -89,9 +84,5 @@ struct AcrylicTint {
     bool operator==(const AcrylicTint&) const = default;
 };
 AcrylicTint ShellAcrylicTint(const GlassLook& look);
-
-// The light drawn over such a surface and its content: the soft glow under
-// the top edge. No backdrop, tint or sheen, which would cover the content.
-std::vector<GlassLayer> EdgeLightLayers(const GlassLook& look);
 
 } // namespace lumen
