@@ -41,6 +41,18 @@ using System; using System.Runtime.InteropServices;
 public static class SetupTest {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+    // The longest the window took to answer, in ms, asked over and over for a while. Reloads the settings now and then, as a slider does.
+    public static long SlowestAnswer(string cls, int forMs) {
+        var all = System.Diagnostics.Stopwatch.StartNew(); long slowest = 0; int n = 0;
+        while (all.ElapsedMilliseconds < forMs) {
+            IntPtr window = FindWindowExW(IntPtr.Zero, IntPtr.Zero, cls, null), result; if (window == IntPtr.Zero) return long.MaxValue;
+            var one = System.Diagnostics.Stopwatch.StartNew(); bool reload = ++n % 10 == 0;
+            SendMessageTimeoutW(window, reload ? 0x111u : 0u, reload ? new IntPtr(2) : IntPtr.Zero, IntPtr.Zero, 0, 30000, out result);
+            slowest = Math.Max(slowest, one.ElapsedMilliseconds); System.Threading.Thread.Sleep(50);
+        }
+        return slowest;
+    }
     public static bool Exists(string cls) { return FindWindowExW(IntPtr.Zero, IntPtr.Zero, cls, null) != IntPtr.Zero; }
     // Processes that hold the module: each has its message-only window.
     public static int[] ModuleHosts() {
@@ -78,6 +90,8 @@ try {
     Write-Host '1. The portable copy runs'
     Start-Process (Join-Path $Portable 'lumen-glass.exe')
     Check 'it started' (Wait-Until { [SetupTest]::Exists('LumenGlass.Controller') })
+    $slowest = [SetupTest]::SlowestAnswer('LumenGlass.Controller', 8000)
+    Check "it keeps answering while it loads the module (slowest answer: $slowest ms)" ($slowest -lt 1000)
     $shell = Wait-Until { [SetupTest]::ModuleHosts().Count -gt 0 } 30
     $explorer = [bool](Get-Process explorer -ErrorAction SilentlyContinue)
     Write-Host "  Explorer runs: $explorer; the module is loaded in: $([SetupTest]::ModuleHosts() -join ', ')"

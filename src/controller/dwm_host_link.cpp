@@ -6,6 +6,9 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+#include <atomic>
+#include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -61,6 +64,13 @@ void Signal(const wchar_t* name) {
 }
 
 } // namespace
+
+// Shared with the thread that asks. `answered` is set last.
+struct DwmHostLink::Prompt {
+    std::atomic<bool> answered{false};
+    DWORD error = ERROR_SUCCESS;
+    UniqueHandle process; // the elevated --install, if the user agreed
+};
 
 DwmHostLink::DwmHostLink(std::wstring settingsPath, HWND window, UINT lensMessage, UINT_PTR timer)
     : settingsPath_(std::move(settingsPath)), ownHost_(PathNextToExecutable(kHostExecutable)),
@@ -147,6 +157,7 @@ void DwmHostLink::Update(bool wanted) {
 }
 
 void DwmHostLink::OnTimer() {
+    if (prompt_ && !TakePromptResult()) return;
     if (installer_ && WaitForSingleObject(installer_.Get(), 0) == WAIT_OBJECT_0) {
         DWORD exitCode = 1;
         GetExitCodeProcess(installer_.Get(), &exitCode);
@@ -191,21 +202,52 @@ bool DwmHostLink::UpToDate() const {
 }
 
 // Runs this build's host elevated with --install, which sets up the task and
-// starts it. Windows asks the user first.
+// starts it. Windows asks the user first, and the call returns only once they
+// answered: a thread of its own waits, so that our windows keep working.
+// OnTimer picks the answer up. The thread touches only what it shares, so
+// quitting need not wait for the user.
 bool DwmHostLink::Install() {
-    const std::wstring parameters = L"--install " + HostTaskArguments(settingsPath_);
-    SHELLEXECUTEINFOW info{sizeof(info)};
-    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-    info.hwnd = window_;
-    info.lpVerb = L"runas";
-    info.lpFile = ownHost_.c_str();
-    info.lpParameters = parameters.c_str();
-    info.nShow = SW_HIDE;
-    if (!ShellExecuteExW(&info)) {
-        status_ = GetLastError() == ERROR_CANCELLED ? Status::Declined : Status::Failed;
+    auto prompt = std::make_shared<Prompt>();
+    try {
+        std::thread([prompt, window = window_, file = ownHost_,
+                     parameters = L"--install " + HostTaskArguments(settingsPath_)] {
+            const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            SHELLEXECUTEINFOW info{sizeof(info)};
+            info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+            info.hwnd = window;
+            info.lpVerb = L"runas";
+            info.lpFile = file.c_str();
+            info.lpParameters = parameters.c_str();
+            info.nShow = SW_HIDE;
+            if (ShellExecuteExW(&info)) {
+                prompt->process.Reset(info.hProcess);
+            } else {
+                const DWORD error = GetLastError();
+                prompt->error = error ? error : ERROR_GEN_FAILURE;
+            }
+            if (SUCCEEDED(com)) CoUninitialize();
+            prompt->answered = true;
+        }).detach();
+    } catch (const std::system_error&) {
+        status_ = Status::Failed;
         return false;
     }
-    installer_.Reset(info.hProcess);
+    prompt_ = std::move(prompt);
+    return true;
+}
+
+// Whether the user has answered; if so, goes on with what they chose.
+bool DwmHostLink::TakePromptResult() {
+    if (!prompt_->answered) return false;
+    const DWORD error = prompt_->error;
+    installer_ = std::move(prompt_->process);
+    prompt_.reset();
+    ticks_ = 0; // the host's time to start begins now
+    if (error != ERROR_SUCCESS) {
+        KillTimer(window_, timer_);
+        status_ = error == ERROR_CANCELLED ? Status::Declined : Status::Failed;
+        return false;
+    }
     return true;
 }
 

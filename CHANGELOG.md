@@ -22,6 +22,10 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- The settings window no longer freezes on the first start, while Windows asks
+  for administrator rights, nor for about two seconds after each change until
+  the notification center was first opened. The module is now loaded in the
+  background, and not into a process Windows has suspended.
 - A folder of pinned apps in Start has the glass's tint when it opens. It
   kept Windows' own dark acrylic.
 - **Start with Windows** follows a new version in another folder: start it
