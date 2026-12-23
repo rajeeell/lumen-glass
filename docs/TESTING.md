@@ -144,7 +144,8 @@ build\Release\lumen_explorer_live.exe --surface start --cycles 1000
 ```
 
 The same test against `StartMenuExperienceHost.exe`: it checks the module
-tracks one or two Start panels (the menu and its side panel) and measures the
+tracks one to three Start panels (the menu, its side panel and, once a folder
+was opened, the folder) and measures the
 Start host instead of Explorer. Start is closed while it runs, so there is no
 pixel check. The Start host keeps working for a while after it starts and
 after Start was opened (one run started right after opening Start three
