@@ -173,8 +173,11 @@ int wmain(int argc, wchar_t** argv) {
         // background of the same name, which must not be counted.
         const int monitors = GetSystemMetrics(SM_CMONITORS);
         Check(tracked <= monitors, "the module tracks more backgrounds than there are monitors (popup included?)");
-    } else if (surface == Surface::Start || surface == Surface::QuickSettings) {
-        // Start: the menu and its side panel. Quick settings: the toggles and the media card.
+    } else if (surface == Surface::Start) {
+        // The menu, its side panel and, once a folder was opened, the folder's.
+        Check(tracked <= 3, "the module tracks more than Start's three panels");
+    } else if (surface == Surface::QuickSettings) {
+        // The toggles and the media card.
         Check(tracked <= 2, "the module tracks more than the surface's two panels");
     } else {
         // The notification list, the calendar, and the few pop-up

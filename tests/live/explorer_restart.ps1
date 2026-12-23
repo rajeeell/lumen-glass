@@ -184,7 +184,10 @@ try {
     }
     if (-not $controller.HasExited) {
         Check (($controller.PrivateMemorySize64 / 1MB) - $controllerStart.PrivateMB -le 1) 'Lumen Glass grew by more than 1 MB'
-        Check ($controller.HandleCount -le $controllerStart.Handles + 5) "Lumen Glass's handle count grew"
+        # It loads the module on a thread of its own, whose handles go shortly after; a leak stays.
+        $settled = Wait-For { $controller.Refresh(); $controller.HandleCount -le $controllerStart.Handles + 5 } 30
+        Write-Output "  at rest: $($controller.HandleCount) handles, $($controllerStart.Handles) before"
+        Check ($settled -ge 0) "Lumen Glass's handle count grew"
     }
 
     Write-Output '[4] quit Lumen Glass'
