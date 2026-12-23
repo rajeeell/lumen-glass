@@ -48,7 +48,8 @@ lumen-glass.exe (controller, runs as the user)
 | `tests/unit` | Unit tests for `src/core` |
 | `tests/soak` | Soak test that drives the real controller and checks for leaks and idle cost |
 | `tests/live` | Live tests on the real desktop: the Explorer module, Explorer restarts, the crash guard, Start with Windows and the DWM host (run by hand) |
-| `tools` | Scripts, such as the icon generator, and the refraction preview |
+| `tests/setup` | Installs, updates and uninstalls for real (run by CI) |
+| `tools` | The installer (`installer.iss`), packaging, the icon generator and the refraction preview |
 
 The controller wakes only for window messages: the tray icon, Explorer
 restarting (`TaskbarCreated`), Start's process ending (a thread-pool wait

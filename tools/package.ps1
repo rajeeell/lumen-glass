@@ -1,15 +1,18 @@
 # Copyright 2026 The Lumen Glass Authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Packages a Release build into dist\LumenGlass-<version>-x64.zip, with a
-# .sha256 file next to it. Run from the repository root after building:
+# Packages a Release build into dist\LumenGlass-<version>-x64.zip and, with
+# -Installer, dist\LumenGlass-<version>-Setup.exe, each with a .sha256 file
+# next to it. The installer needs Inno Setup 6.6 or later. Run from the
+# repository root after building:
 #
 #   cmake --build --preset release
 #   powershell -ExecutionPolicy Bypass -File tools/package.ps1
 
 param(
     [string]$BuildDir = 'build\Release',
-    [string]$OutDir = 'dist'
+    [string]$OutDir = 'dist',
+    [switch]$Installer
 )
 $ErrorActionPreference = 'Stop'
 
@@ -93,10 +96,9 @@ against the .sha256 file published with the release.
 REMOVING IT
 1. If you turned on Start with Windows, turn it off in the settings.
 2. Right-click the icon near the clock and choose Quit.
-3. If refraction was ever on, run "lumen-dwm-host.exe --uninstall" from an
-   administrator command prompt in this folder. It removes the task and the
-   copies in %ProgramData%\LumenGlass; delete that folder afterwards to
-   remove its log and symbols too.
+3. If refraction was ever on, run "lumen-dwm-host.exe --uninstall --purge"
+   from an administrator command prompt in this folder. It removes the task
+   that starts it and %ProgramData%\LumenGlass.
 4. Delete this folder, and %APPDATA%\LumenGlass to remove the settings.
 
 LICENSE
@@ -110,8 +112,21 @@ $zip = Join-Path $OutDir "$name.zip"
 if (Test-Path $zip) { Remove-Item -LiteralPath $zip }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
 
-$hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
-[IO.File]::WriteAllText("$zip.sha256", "$hash  $name.zip`n", (New-Object Text.UTF8Encoding $false))
+function Write-Hash([string]$path) {
+    $hash = (Get-FileHash -Algorithm SHA256 $path).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$path.sha256", "$hash  $(Split-Path -Leaf $path)`n", (New-Object Text.UTF8Encoding $false))
+    Write-Output "Packaged $path"
+    Write-Output "SHA-256 $hash"
+}
+$zip = (Resolve-Path $zip).Path
+Write-Hash $zip
 
-Write-Output "Packaged $zip"
-Write-Output "SHA-256 $hash"
+if ($Installer) {
+    $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+    if (-not $iscc) { $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
+    if (-not (Test-Path $iscc)) { throw 'Inno Setup 6 was not found (https://jrsoftware.org/isinfo.php).' }
+    $out = (Resolve-Path $OutDir).Path
+    & $iscc /Qp "/DAppVersion=$version" "/DSourceDir=$((Resolve-Path $stage).Path)" "/DOutputDir=$out" (Join-Path $PSScriptRoot 'installer.iss')
+    if ($LASTEXITCODE -ne 0) { throw "The installer was not built (ISCC ended with $LASTEXITCODE)." }
+    Write-Hash (Join-Path $out "LumenGlass-$version-Setup.exe")
+}

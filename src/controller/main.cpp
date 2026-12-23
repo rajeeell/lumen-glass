@@ -25,6 +25,7 @@
 #include "controller/settings_window.h"
 #include "controller/startup_entry.h"
 #include "controller/tray_icon.h"
+#include "controller/unload.h"
 #include "core/crash_guard.h"
 #include "core/host_task.h"
 #include "core/options.h"
@@ -70,7 +71,7 @@ enum MenuCommand : UINT {
     kMenuOpenSettings = 1,
     kMenuReload,
     kMenuAbout,
-    kMenuQuit,
+    kMenuQuit, // 4: --unload sends it to copies of any version
     kMenuStartWithWindows,
     // "Turn ... glass back on", one per surface: kMenuRetryFirst + the
     // surface's index (6 is the taskbar, which tests rely on).
@@ -87,6 +88,7 @@ enum ExitCode : int {
     kExitAlreadyRunning = 3,
     kExitLeaked = 4, // Debug builds only: heap memory was still allocated at exit
     kExitCrtError = 5, // Debug builds only: the C runtime found heap corruption or a failed assertion
+    kExitStillLoaded = 6, // --unload: the running copy or a shell process did not end
 };
 
 // Shows a message on the console that started us, or in a message box when
@@ -264,7 +266,7 @@ class Controller final : private SettingsWindowOwner {
     Controller(const Controller&) = delete;
     Controller& operator=(const Controller&) = delete;
 
-    bool Create() {
+    bool Create(bool openSettings) {
         taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
         exerciseMessage_ = RegisterWindowMessageW(kExerciseMessage);
 
@@ -307,7 +309,7 @@ class Controller final : private SettingsWindowOwner {
         ApplyAll();
         // The very first start: show where everything is, before Windows asks
         // for administrator rights for the refraction.
-        if (startup_ && status_ == LoadStatus::CreatedDefault) OpenSettingsWindow();
+        if (openSettings || (startup_ && status_ == LoadStatus::CreatedDefault)) OpenSettingsWindow();
         UpdateHost();
         return true;
     }
@@ -947,6 +949,9 @@ int Run(HINSTANCE instance) {
         return kExitOk;
     }
     if (parsed.value.dump) return DumpTree(*parsed.value.dump);
+    if (parsed.value.unload) {
+        return UnloadFromShell(kWindowClass, kProductName, kMenuQuit) ? kExitOk : kExitStillLoaded;
+    }
 
     const std::wstring directory = parsed.value.configDir.empty() ? DefaultConfigDirectory()
                                                                   : AbsolutePath(parsed.value.configDir);
@@ -986,7 +991,7 @@ int Run(HINSTANCE instance) {
                                                      parsed.value.configDir.empty() ? std::wstring() : directory);
         }
         Controller controller(instance, directory, !parsed.value.noExplorer, std::move(startup));
-        if (controller.Create()) {
+        if (controller.Create(parsed.value.openSettings)) {
             MSG msg;
             BOOL got;
             while ((got = GetMessageW(&msg, nullptr, 0, 0)) > 0) {

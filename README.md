@@ -17,27 +17,31 @@ the Start menu, system flyouts and File Explorer.
 
 ## Try it
 
-1. Download the zip from the
-   [Releases page](https://github.com/rajeeell/lumen-glass/releases) and
-   extract it, or [build it yourself](docs/BUILDING.md).
-2. Keep the four files (`lumen-glass.exe`, `lumen-explorer.dll`,
-   `lumen-dwm-host.exe` and `lumen-dwm.dll`) together in one folder and run
-   `lumen-glass.exe`. The shell turns to glass, and the first time the
-   settings open: switches for each part of the shell, sliders for blur, tint
-   and refraction, and **Start with Windows**. Changes show at once. To open
-   them again, click the Lumen Glass icon near the clock (it may be behind the
-   `^` arrow) or run `lumen-glass.exe` again.
+1. Download `LumenGlass-<version>-Setup.exe` from the
+   [Releases page](https://github.com/rajeeell/lumen-glass/releases) and run
+   it. It is not code-signed yet, so Windows may say it is from an unknown
+   publisher: choose **More info**, then **Run anyway**.
+2. The shell turns to glass and the settings open: switches for each part of
+   the shell, sliders for blur, tint and refraction, and **Start with
+   Windows**. Changes show at once. To open them again, choose **Lumen
+   Glass** in the Start menu, or click its icon near the clock (it may be
+   behind the `^` arrow).
 
    <img src="docs/images/settings.png" width="380" alt="The settings window: switches for the taskbar, Start, quick settings, File Explorer and the emoji panel, and sliders for blur, tint and refraction">
 
-3. Right-click that icon and choose **Quit** to turn it off. The taskbar
+3. To turn it off, right-click that icon and choose **Quit**. The taskbar
    goes back to exactly how Windows draws it.
 
-There is no installer. Only refraction needs administrator rights: the
-first time, Windows asks once, to set up the task that runs it
+To update, run the new version's installer. To remove it, use **Settings >
+Apps > Installed apps**. Both restart the taskbar and close open File
+Explorer windows, because the shell has to let go of Lumen Glass's files.
+
+It installs for you alone, without administrator rights. Only refraction
+needs them: Windows asks once per version, to set up the task that runs it
 ([why](docs/DWM.md#how-lumen-glass-starts-the-host)); set `Refraction` to 0
-to do without. The program is not code-signed yet, so Windows SmartScreen
-may warn about an unknown publisher.
+to do without. Prefer no installer? The zip on the same page holds the whole
+program: extract it and run `lumen-glass.exe`. You can also
+[build it yourself](docs/BUILDING.md).
 
 ## What it does
 
