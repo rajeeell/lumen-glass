@@ -95,8 +95,10 @@ bool UnloadFromShell(const wchar_t* controllerClass, const wchar_t* controllerTi
         bool isExplorer = false;
         // Any program can make a window of that class: end only the shell's own.
         if (!process || !IsShellHost(process.Get(), isExplorer)) continue;
-        if (!TerminateProcess(process.Get(), kEndExitCode) ||
-            WaitForSingleObject(process.Get(), kEndWaitMs) != WAIT_OBJECT_0) {
+        // Fails for a process that is already ending, as Start's may be once
+        // Explorer has gone: only whether it ends counts.
+        TerminateProcess(process.Get(), kEndExitCode);
+        if (WaitForSingleObject(process.Get(), kEndWaitMs) != WAIT_OBJECT_0) {
             ended = false;
             continue;
         }
