@@ -94,10 +94,10 @@ try {
     Check 'the Start menu has it' (Test-Path $shortcut)
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     Check "the shortcut opens the settings ($($link.TargetPath) $($link.Arguments))" ($link.TargetPath -eq $exe -and $link.Arguments -eq '--open-settings')
-    $entry = Get-Entry
+    $entry = @(Get-Entry)
     Check 'Settings > Apps lists it once, with its version' ($entry.Count -eq 1 -and $entry[0].GetValue('DisplayVersion') -eq $version)
     Check "it starts at sign-in ($(Get-Startup))" ((Get-Startup) -eq "`"$exe`"")
-    Check 'the installed copy runs, and only that one' (Wait-Until { $copies = Get-Copies; $copies.Count -eq 1 -and $copies[0] -eq $exe })
+    Check 'the installed copy runs, and only that one' (Wait-Until { $copies = @(Get-Copies); $copies.Count -eq 1 -and $copies[0] -eq $exe })
 
     Write-Host '3. Update'
     if ($shell) { Check 'the shell has the module again' (Wait-Until { [SetupTest]::ModuleHosts().Count -gt 0 } 30) }
@@ -112,25 +112,25 @@ try {
     Invoke-Quiet $Setup 'update'
     Check 'the files are replaced' ((Get-FileHash (Join-Path $app 'LICENSE.txt')).Hash -eq (Get-FileHash (Join-Path $Portable 'LICENSE.txt')).Hash -and (Get-FileHash $module).Hash -eq (Get-FileHash (Join-Path $Portable 'lumen-explorer.dll')).Hash)
     Check 'Start with Windows stays off' (-not (Get-Startup))
-    Check 'Settings > Apps still lists it once' ((Get-Entry).Count -eq 1)
-    Check 'it runs again' (Wait-Until { $copies = Get-Copies; $copies.Count -eq 1 -and $copies[0] -eq $exe })
+    Check 'Settings > Apps still lists it once' (@(Get-Entry).Count -eq 1)
+    Check 'it runs again' (Wait-Until { $copies = @(Get-Copies); $copies.Count -eq 1 -and $copies[0] -eq $exe })
     if ($explorer) { Check 'the taskbar is back' (Wait-Until { [SetupTest]::Exists('Shell_TrayWnd') }) }
 
     Write-Host '4. The shortcut'
     Check 'no settings window yet' (-not [SetupTest]::Exists('LumenGlass.Settings'))
     Start-Process $shortcut
     Check 'the settings window opens' (Wait-Until { [SetupTest]::Exists('LumenGlass.Settings') })
-    Check 'still one copy' (Wait-Until { (Get-Copies).Count -eq 1 })
+    Check 'still one copy' (Wait-Until { @(Get-Copies).Count -eq 1 })
 
     Write-Host '5. Uninstall'
     Set-ItemProperty $runKey LumenGlass "`"$exe`""
     Invoke-Quiet (Join-Path $app 'unins000.exe') 'uninstall'
     # The uninstaller finishes from a copy of itself.
     Check 'the folder is gone' (Wait-Until { -not (Test-Path $app) })
-    Check 'no copy runs' ((Get-Copies).Count -eq 0)
+    Check 'no copy runs' (@(Get-Copies).Count -eq 0)
     Check 'no shell process has the module' ([SetupTest]::ModuleHosts().Count -eq 0)
     Check 'the shortcut is gone' (-not (Test-Path $shortcut))
-    Check 'Settings > Apps no longer lists it' ((Get-Entry).Count -eq 0)
+    Check 'Settings > Apps no longer lists it' (@(Get-Entry).Count -eq 0)
     Check 'the startup entry is gone' (-not (Get-Startup))
     Check 'the settings are kept' ((Get-Content (Join-Path $settings 'settings.ini') -Raw) -match 'Blur=9')
     if ($explorer) { Check 'the taskbar is back' (Wait-Until { [SetupTest]::Exists('Shell_TrayWnd') }) }

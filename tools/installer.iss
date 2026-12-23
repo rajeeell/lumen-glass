@@ -48,6 +48,9 @@ OutputBaseFilename=LumenGlass-{#AppVersion}-Setup
 Compression=lzma2/max
 SolidCompression=yes
 
+[Messages]
+ConfirmUninstall=Remove %1 from this PC?%n%nThe taskbar will restart and open File Explorer windows will close, so let file copies finish first. Windows may ask for administrator rights, to remove the part that bends the glass edges.
+
 [Tasks]
 ; Only the first time: later it is the user's choice, in the settings.
 Name: startup; Description: "Start Lumen Glass when I sign in"; Check: FirstInstall
