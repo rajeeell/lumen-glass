@@ -949,9 +949,11 @@ class Tap : public winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCal
         if (!g_knownHost) return;
         const std::wstring_view type = element.Type ? element.Type : L"";
         const std::wstring_view name = element.Name ? element.Name : L"";
-        // Menus, which need their parent's type, are explorer.exe's only.
+        // Only menus (explorer.exe) and Start's folders need their parent's type.
         std::wstring parentType;
-        if (g_surface == Surface::Taskbar && NeedsParentType(type, name)) parentType = TypeOf(relation.Parent);
+        if ((g_surface == Surface::Taskbar || g_surface == Surface::Start) && NeedsParentType(type, name)) {
+            parentType = TypeOf(relation.Parent);
+        }
         // Only this process's own parts: an Explorer module never touches a
         // Start element, and the other way round.
         auto candidates = BackgroundCandidates(type, name, parentType);
@@ -1010,7 +1012,7 @@ class Tap : public winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCal
         for (int depth = 0; current && depth < 64; ++depth) {
             const winrt::hstring type = winrt::get_class_name(current);
             for (const Part candidate : candidates) {
-                if (IsPartRootType(candidate, type)) return candidate;
+                if (depth <= MaxRootDepth(candidate) && IsPartRootType(candidate, type)) return candidate;
             }
             current = wux::Media::VisualTreeHelper::GetParent(current);
         }

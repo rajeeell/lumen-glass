@@ -53,6 +53,8 @@ std::optional<Part> BackgroundCandidate(std::wstring_view type, std::wstring_vie
     if (type == kBorder && name == L"BackgroundDimmingLayer") return Part::TaskView;
     // A menu's acrylic: the unnamed Border at the root of the presenter's template.
     if (type == kBorder && name.empty() && parentType == kMenuPresenter) return Part::Menu;
+    // The rounded acrylic of a folder in Start, next to the folder's content.
+    if (type == kBorder && name.empty() && parentType == kGrid) return Part::StartFolder;
     // A jump list's rounded acrylic, under its list of items.
     if (type == kBorder && name == L"JumpListRestyledAcrylic") return Part::JumpList;
     // The rounded bar that shows the volume, the brightness and other hardware
@@ -66,12 +68,19 @@ std::optional<Part> BackgroundCandidate(std::wstring_view type, std::wstring_vie
 
 bool NeedsParentType(std::wstring_view type, std::wstring_view name) { return type == kBorder && name.empty(); }
 
+int MaxRootDepth(Part part) {
+    // FolderModal > Grid > Border: the apps inside have unnamed Borders too.
+    return part == Part::StartFolder ? 1 : 64;
+}
+
 bool IsPartRootType(Part part, std::wstring_view type) {
     switch (part) {
     case Part::Taskbar:
         return type == L"Taskbar.TaskbarFrame";
     case Part::Start:
         return type == L"StartMenu.StartBlendedFlexFrame";
+    case Part::StartFolder:
+        return type == L"StartMenu.FolderModal";
     case Part::QuickSettings:
         return type == L"ControlCenter.ControlCenterPage";
     case Part::Notifications:
@@ -99,6 +108,7 @@ bool IsPartRootType(Part part, std::wstring_view type) {
 Surface SurfaceOfPart(Part part) {
     switch (part) {
     case Part::Start:
+    case Part::StartFolder:
         return Surface::Start;
     case Part::QuickSettings:
         return Surface::QuickSettings;
@@ -133,6 +143,7 @@ Background BackgroundOf(Part part) {
     case Part::TaskView:
     case Part::HardwareBar:
     case Part::EmojiPanel:
+    case Part::StartFolder:
         return Background::TintOnly;
     }
     return Background::Hidden;
@@ -162,6 +173,8 @@ const wchar_t* PartName(Part part) {
         return L"hardware-bar";
     case Part::EmojiPanel:
         return L"emoji-panel";
+    case Part::StartFolder:
+        return L"start-folder";
     }
     return L"";
 }

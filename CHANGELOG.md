@@ -22,6 +22,8 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- A folder of pinned apps in Start has the glass's tint when it opens. It
+  kept Windows' own dark acrylic.
 - **Start with Windows** follows a new version in another folder: start it
   once, and it is the one that starts when you sign in. Windows kept starting
   the old one.

@@ -185,6 +185,23 @@ The recipe is `PanelGlassLayers` in
 [`src/core/glass_look.cpp`](../src/core/glass_look.cpp), unit tested like the
 taskbar's.
 
+### Folders in Start
+
+A folder of pinned apps opens as a panel over the pins:
+
+```
+StartMenu.FolderModal  StartFolderModal
+└─ Grid  Root
+   ├─ Rectangle  LightDismissLayer
+   ├─ Border                               ← takes the glass's tint
+   └─ ContentControl                       (the folder's name and apps)
+```
+
+Its background is an unnamed `Border`, so it counts only right under a
+folder's `Grid`: the apps inside have unnamed ones of their own. Its acrylic
+blurs Start itself, not the desktop. Like Alt+Tab and the menus, it keeps that
+acrylic and takes the glass's tint, in place of Windows' darker one.
+
 ### Restoring Start
 
 The module saves the brush's two tint values before changing them and puts

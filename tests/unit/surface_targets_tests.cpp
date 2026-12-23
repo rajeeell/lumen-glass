@@ -45,7 +45,8 @@ TEST(ExplorersOtherSurfacesAreRecognised) {
     CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"",
                               L"Windows.UI.Xaml.Controls.MenuFlyoutPresenter") == Part::Menu);
     CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L""));
-    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"", L"Windows.UI.Xaml.Controls.Grid"));
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"", L"Windows.UI.Xaml.Controls.Grid") !=
+          Part::Menu);
     CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"Root",
                                L"Windows.UI.Xaml.Controls.MenuFlyoutPresenter"));
     CHECK(IsPartRootType(Part::Menu, L"Windows.UI.Xaml.Controls.MenuFlyoutPresenter"));
@@ -53,6 +54,22 @@ TEST(ExplorersOtherSurfacesAreRecognised) {
     for (const Part part : {Part::AltTab, Part::TaskView, Part::Menu, Part::TaskbarFlyout}) {
         CHECK(SurfaceOfPart(part) == Surface::Taskbar);
     }
+}
+
+TEST(StartsFoldersAreRecognised) {
+    CHECK(BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"", L"Windows.UI.Xaml.Controls.Grid") ==
+          Part::StartFolder);
+    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"FolderHintPlate",
+                               L"Windows.UI.Xaml.Controls.Grid"));
+    CHECK(!BackgroundCandidate(L"Windows.UI.Xaml.Controls.Border", L"",
+                               L"Windows.UI.Xaml.Controls.ContentPresenter"));
+    CHECK(IsPartRootType(Part::StartFolder, L"StartMenu.FolderModal"));
+    CHECK(!IsPartRootType(Part::StartFolder, L"StartMenu.StartBlendedFlexFrame"));
+    CHECK(SurfaceOfPart(Part::StartFolder) == Surface::Start);
+    CHECK(BackgroundOf(Part::StartFolder) == Background::TintOnly);
+    // Unnamed Borders are everywhere: only the one right under the folder counts.
+    CHECK(MaxRootDepth(Part::StartFolder) == 1);
+    for (const Part part : kAllParts) CHECK(part == Part::StartFolder || MaxRootDepth(part) == 64);
 }
 
 TEST(TheTaskbarAndItsFlyoutsShareABackgroundName) {
@@ -151,6 +168,7 @@ TEST(PartsDoNotShareRoots) {
     // An element of one part must never pass for another's.
     const wchar_t* roots[] = {L"Taskbar.TaskbarFrame",
                               L"StartMenu.StartBlendedFlexFrame",
+                              L"StartMenu.FolderModal",
                               L"ControlCenter.ControlCenterPage",
                               L"ActionCenter.NotificationCenterPage",
                               L"ActionCenter.ToastCenterPage",
