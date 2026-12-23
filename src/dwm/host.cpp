@@ -557,8 +557,18 @@ int Uninstall(bool purge) {
     }
     for (const wchar_t* name : {kHostExecutable, kDwmModule}) {
         const std::wstring path = g_folder + L"\\" + name;
-        if (!DeleteFileW(path.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND) {
-            Log(L"cannot delete " + path + L" (error " + std::to_wstring(GetLastError()) + L")");
+        // The host that just stopped may hold its file a moment longer. Wait
+        // for it: left for Windows' next start, the deletion would also hit
+        // the file of a copy installed again before then.
+        DWORD failure = ERROR_SUCCESS;
+        for (DWORD waited = 0; !DeleteFileW(path.c_str()); waited += 100) {
+            failure = GetLastError();
+            if (failure == ERROR_FILE_NOT_FOUND || waited >= kStopWaitMs) break;
+            Sleep(100);
+            failure = ERROR_SUCCESS;
+        }
+        if (failure != ERROR_SUCCESS && failure != ERROR_FILE_NOT_FOUND) {
+            Log(L"cannot delete " + path + L" (error " + std::to_wstring(failure) + L")");
         }
     }
     Log(L"host removed");
