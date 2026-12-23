@@ -3,8 +3,6 @@
 Thanks for your interest in Lumen Glass! This document explains how to propose
 changes and what we expect from a pull request.
 
-By participating you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
-
 ## Ways to contribute
 
 - **Report bugs** with the bug report template. Include your Windows build

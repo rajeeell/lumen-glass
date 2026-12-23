@@ -94,9 +94,9 @@ they are. No tool can change how an app draws its own content.
 
 ## Contributing
 
-Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and
-the [Code of Conduct](CODE_OF_CONDUCT.md) before opening an issue or pull
-request. Report security problems privately; see [SECURITY.md](SECURITY.md).
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
+before opening an issue or pull request. Report security problems privately;
+see [SECURITY.md](SECURITY.md).
 
 ## License
 
