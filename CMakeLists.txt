@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 cmake_minimum_required(VERSION 3.25)
-project(LumenGlass VERSION 0.1.3 LANGUAGES CXX RC ASM_MASM)
+project(LumenGlass VERSION 0.1.4 LANGUAGES CXX RC ASM_MASM)
 
 if(NOT WIN32 OR NOT MSVC)
   message(FATAL_ERROR "Lumen Glass builds on Windows with MSVC (Visual Studio or its Build Tools).")
@@ -82,6 +82,7 @@ add_executable(lumen-glass WIN32
   src/controller/settings_window.cpp
   src/controller/startup_entry.cpp
   src/controller/tray_icon.cpp
+  src/controller/unload.cpp
   src/controller/dwm_host_link.cpp
   src/win/scheduled_task.cpp
   res/lumen-glass.rc

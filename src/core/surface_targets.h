@@ -43,11 +43,12 @@ enum class Part {
     JumpList,      // the taskbar's jump lists, in ShellExperienceHost.exe
     HardwareBar,   // the volume, brightness, mute and airplane mode pop-up, in explorer.exe
     EmojiPanel,    // the emoji panel and clipboard history, in TextInputHost.exe
+    StartFolder,   // the pop-up of a folder of pinned apps, over Start's own panel
 };
 
 inline constexpr Part kAllParts[] = {Part::Taskbar, Part::Start,    Part::QuickSettings, Part::Notifications,
                                      Part::AltTab,  Part::TaskView, Part::Menu,          Part::TaskbarFlyout,
-                                     Part::JumpList, Part::HardwareBar, Part::EmojiPanel};
+                                     Part::JumpList, Part::HardwareBar, Part::EmojiPanel, Part::StartFolder};
 
 // How the glass takes the place of a part's own background.
 enum class Background {
@@ -61,7 +62,7 @@ enum class Background {
     // The acrylic holds the content itself or fills the screen, so nothing
     // can go between them: the acrylic takes the glass's tint, and nothing
     // of ours is drawn (Alt+Tab, Task View, menus, previews, jump lists,
-    // the volume bar, the emoji panel).
+    // the volume bar, the emoji panel, Start's folders).
     TintOnly,
 };
 
@@ -80,6 +81,11 @@ std::optional<Part> BackgroundCandidate(std::wstring_view type, std::wstring_vie
 // Whether BackgroundCandidate needs the parent's type to decide: the module
 // looks it up only then.
 bool NeedsParentType(std::wstring_view type, std::wstring_view name);
+
+// How many ancestors above an element's parent may be looked at for the
+// part's root. Most backgrounds are named, so any distance will do; one
+// without a name counts only where it is known to be.
+int MaxRootDepth(Part part);
 
 // True for the XAML type at the root of the part (or of one of its pieces).
 bool IsPartRootType(Part part, std::wstring_view type);

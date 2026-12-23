@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a tag such as v0.1.0 builds, tests and packages that version, then
-# creates a DRAFT GitHub release with the zip. A maintainer reviews the draft
+# creates a DRAFT GitHub release with the installer and the zip. A maintainer reviews the draft
 # and publishes it by hand. See docs/RELEASING.md.
 
 on:
@@ -47,7 +47,11 @@ jobs:
 
       - name: Package
         shell: pwsh
-        run: ./tools/package.ps1 -BuildDir build/Release -OutDir dist
+        run: ./tools/package.ps1 -BuildDir build/Release -OutDir dist -Installer
+
+      - name: Test the installer
+        shell: pwsh
+        run: ./tests/setup/setup_test.ps1 -Setup "dist/LumenGlass-$env:VERSION-Setup.exe" -Portable "dist/LumenGlass-$env:VERSION-x64"
 
       - name: Create draft release
         shell: pwsh
@@ -57,4 +61,5 @@ jobs:
           $options = @('--draft', '--title', "Lumen Glass $env:VERSION", '--notes-file', 'dist/release-notes.md')
           if ($env:VERSION.StartsWith('0.')) { $options += '--prerelease' } # before 1.0
           gh release create $env:GITHUB_REF_NAME `
+            "dist/LumenGlass-$env:VERSION-Setup.exe" "dist/LumenGlass-$env:VERSION-Setup.exe.sha256" `
             "dist/LumenGlass-$env:VERSION-x64.zip" "dist/LumenGlass-$env:VERSION-x64.zip.sha256" @options

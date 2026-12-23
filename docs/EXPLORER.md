@@ -42,6 +42,9 @@ process, while a posted one waits until it resumes. The window's title,
 `LumenGlass protocol 5`, says which protocol the module speaks, and reading
 another process's window title asks nothing of that process.
 
+Loading the module can take a moment, so the controller does it on a thread
+of its own; its windows keep working meanwhile.
+
 ## What it changes
 
 The taskbar's XAML tree on Windows 11 (build 26300) looks like this, trimmed:
@@ -185,6 +188,23 @@ The recipe is `PanelGlassLayers` in
 [`src/core/glass_look.cpp`](../src/core/glass_look.cpp), unit tested like the
 taskbar's.
 
+### Folders in Start
+
+A folder of pinned apps opens as a panel over the pins:
+
+```
+StartMenu.FolderModal  StartFolderModal
+└─ Grid  Root
+   ├─ Rectangle  LightDismissLayer
+   ├─ Border                               ← takes the glass's tint
+   └─ ContentControl                       (the folder's name and apps)
+```
+
+Its background is an unnamed `Border`, so it counts only right under a
+folder's `Grid`: the apps inside have unnamed ones of their own. Its acrylic
+blurs Start itself, not the desktop. Like Alt+Tab and the menus, it keeps that
+acrylic and takes the glass's tint, in place of Windows' darker one.
+
 ### Restoring Start
 
 The module saves the brush's two tint values before changing them and puts
@@ -269,7 +289,9 @@ three effects:
 - **Talking.** The controller posts its requests (see
   [How it gets into Explorer](#how-it-gets-into-explorer)); they are carried
   out when the process resumes, before the flyout is shown.
-- **Reaching it at all.** A suspended process cannot load the module. If the
+- **Reaching it at all.** A suspended process cannot load the module, and
+  trying takes about two seconds to fail. So the controller asks Windows
+  first whether the process is suspended, and leaves it alone if so. If the
   notification glass is wanted but could not be loaded, the controller
   watches which window comes to the front (a WinEvent hook, which runs only
   when the foreground changes). When the notification center opens, its

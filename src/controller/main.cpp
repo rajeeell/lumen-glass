@@ -25,6 +25,7 @@
 #include "controller/settings_window.h"
 #include "controller/startup_entry.h"
 #include "controller/tray_icon.h"
+#include "controller/unload.h"
 #include "core/crash_guard.h"
 #include "core/host_task.h"
 #include "core/options.h"
@@ -56,6 +57,7 @@ constexpr UINT kTrayCallback = WM_APP + 1;
 constexpr UINT kHostEnded = WM_APP + 2; // wParam: the surface whose host process ended
 constexpr UINT kForegroundChanged = WM_APP + 3; // wParam: the new foreground window's process id; lParam: the window
 constexpr UINT kLensChanged = WM_APP + 4;       // the DWM host changed the lens
+constexpr UINT kConnected = WM_APP + 5; // wParam: the surface; lParam: how loading the module ended (Result)
 constexpr UINT_PTR kRetryTimerBase = 1; // one retry timer per surface: base + surface
 constexpr UINT_PTR kHostTimer = 64;     // while the DWM host starts
 constexpr UINT_PTR kSaveTimer = 65;     // settings changed in the window, written shortly after
@@ -70,7 +72,7 @@ enum MenuCommand : UINT {
     kMenuOpenSettings = 1,
     kMenuReload,
     kMenuAbout,
-    kMenuQuit,
+    kMenuQuit, // 4: --unload sends it to copies of any version
     kMenuStartWithWindows,
     // "Turn ... glass back on", one per surface: kMenuRetryFirst + the
     // surface's index (6 is the taskbar, which tests rely on).
@@ -87,6 +89,7 @@ enum ExitCode : int {
     kExitAlreadyRunning = 3,
     kExitLeaked = 4, // Debug builds only: heap memory was still allocated at exit
     kExitCrtError = 5, // Debug builds only: the C runtime found heap corruption or a failed assertion
+    kExitStillLoaded = 6, // --unload: the running copy or a shell process did not end
 };
 
 // Shows a message on the console that started us, or in a message box when
@@ -264,7 +267,7 @@ class Controller final : private SettingsWindowOwner {
     Controller(const Controller&) = delete;
     Controller& operator=(const Controller&) = delete;
 
-    bool Create() {
+    bool Create(bool openSettings) {
         taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
         exerciseMessage_ = RegisterWindowMessageW(kExerciseMessage);
 
@@ -292,7 +295,10 @@ class Controller final : private SettingsWindowOwner {
                                                            startup_ != nullptr);
         // When elevated, let Explorer (which is not) still reach us.
         if (taskbarCreated_) ChangeWindowMessageFilterEx(hwnd_, taskbarCreated_, MSGFLT_ALLOW, nullptr);
-        for (SurfaceState& state : surfaces_) state.notify = hwnd_;
+        for (SurfaceState& state : surfaces_) {
+            state.notify = hwnd_;
+            if (state.link) state.link->NotifyWhenConnected(hwnd_, kConnected, static_cast<WPARAM>(state.surface));
+        }
         // Says when battery saver turns on or off, and once right away.
         powerNotice_ = RegisterPowerSettingNotification(hwnd_, &GUID_POWER_SAVING_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE);
         // Only the normal copy runs the DWM host: there is one per user.
@@ -307,7 +313,7 @@ class Controller final : private SettingsWindowOwner {
         ApplyAll();
         // The very first start: show where everything is, before Windows asks
         // for administrator rights for the refraction.
-        if (startup_ && status_ == LoadStatus::CreatedDefault) OpenSettingsWindow();
+        if (openSettings || (startup_ && status_ == LoadStatus::CreatedDefault)) OpenSettingsWindow();
         UpdateHost();
         return true;
     }
@@ -405,6 +411,14 @@ class Controller final : private SettingsWindowOwner {
                 CheckHostExit(state);
                 state.retries = 0;
                 Apply(state); // the new host may still be starting: retried
+            }
+            return 0;
+        case kConnected:
+            if (wParam < std::size(surfaces_)) {
+                SurfaceState& state = surfaces_[wParam];
+                const auto result = static_cast<ExplorerLink::Result>(lParam);
+                if (result == ExplorerLink::Result::Ok || !Wanted(state)) Apply(state);
+                else Settle(state, result);
             }
             return 0;
         case kLensChanged:
@@ -622,14 +636,21 @@ class Controller final : private SettingsWindowOwner {
         if (Wanted(state)) {
             GlassLook look = LookFromSettings(settings_, lightTheme_);
             look.lensEpoch = lensEpoch_;
-            state.result = state.link->Apply(true, &look);
-            if (state.result == ExplorerLink::Result::Ok) Watch(state);
+            const ExplorerLink::Result result = state.link->Apply(true, &look);
+            if (result == ExplorerLink::Result::Ok) Watch(state);
+            Settle(state, result);
         } else {
             state.link->Restore();
             StopWatching(state); // an idle module is not watched
-            state.result = ExplorerLink::Result::Ok;
+            Settle(state, ExplorerLink::Result::Ok);
         }
+    }
+
+    // Takes in how reaching a surface went, and tries again later if that may help.
+    void Settle(SurfaceState& state, ExplorerLink::Result result) {
+        state.result = result;
         const bool transient = state.result == ExplorerLink::Result::NoHost ||
+                               state.result == ExplorerLink::Result::Asleep ||
                                state.result == ExplorerLink::Result::LoadFailed ||
                                state.result == ExplorerLink::Result::NotResponding;
         if (transient && state.retries < kMaxRetries) {
@@ -694,7 +715,8 @@ class Controller final : private SettingsWindowOwner {
             const std::wstring title = SurfaceTitle(state.surface);
             if (state.guard.off) {
                 problems.push_back(title + L" glass off: it crashed twice");
-            } else if (state.result != ExplorerLink::Result::Ok) {
+            } else if (state.result != ExplorerLink::Result::Ok && state.result != ExplorerLink::Result::Asleep &&
+                       state.result != ExplorerLink::Result::Connecting) {
                 problems.push_back(title + L": " + ExplorerLink::Describe(state.result));
             }
         }
@@ -947,6 +969,9 @@ int Run(HINSTANCE instance) {
         return kExitOk;
     }
     if (parsed.value.dump) return DumpTree(*parsed.value.dump);
+    if (parsed.value.unload) {
+        return UnloadFromShell(kWindowClass, kProductName, kMenuQuit) ? kExitOk : kExitStillLoaded;
+    }
 
     const std::wstring directory = parsed.value.configDir.empty() ? DefaultConfigDirectory()
                                                                   : AbsolutePath(parsed.value.configDir);
@@ -986,7 +1011,7 @@ int Run(HINSTANCE instance) {
                                                      parsed.value.configDir.empty() ? std::wstring() : directory);
         }
         Controller controller(instance, directory, !parsed.value.noExplorer, std::move(startup));
-        if (controller.Create()) {
+        if (controller.Create(parsed.value.openSettings)) {
             MSG msg;
             BOOL got;
             while ((got = GetMessageW(&msg, nullptr, 0, 0)) > 0) {

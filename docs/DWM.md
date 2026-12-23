@@ -303,7 +303,9 @@ lens is first turned on.
 
 `lumen-dwm-host --uninstall`, as administrator, stops the host and removes
 the task and the copies `--install` made; the log, the crash guard and the
-symbols stay. Only the normal copy of Lumen Glass starts the host (not
+symbols stay. With `--purge` the whole folder goes, which is what the
+uninstaller runs; the module DWM still holds is deleted when Windows next
+starts. Only the normal copy of Lumen Glass starts the host (not
 copies started with `--instance`). It needs an administrator account: a
 standard user's highest rights cannot load the module into DWM.
 

@@ -11,6 +11,8 @@
 
 #include <cwchar>
 #include <iterator>
+#include <mutex>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -32,13 +34,39 @@ DWORD TaskbarProcessId() {
     return pid;
 }
 
+using QueryProcessFn = NTSTATUS(NTAPI*)(HANDLE, PROCESSINFOCLASS, PVOID, ULONG, PULONG);
+
+QueryProcessFn QueryProcess() {
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    return ntdll ? reinterpret_cast<QueryProcessFn>(
+                       reinterpret_cast<void*>(GetProcAddress(ntdll, "NtQueryInformationProcess")))
+                 : nullptr;
+}
+
+// Whether Windows has suspended the process, as it does with an app nobody
+// sees. False if it does not tell: trying to load the module then takes
+// about two seconds to fail.
+bool IsSuspended(DWORD pid) {
+    // ProcessBasicInformation, extended (Windows 8 and later): the first
+    // field says which form is meant.
+    struct ExtendedBasicInformation {
+        SIZE_T size;
+        PROCESS_BASIC_INFORMATION basic;
+        ULONG flags;
+    };
+    constexpr ULONG kFrozen = 0x10;
+    const auto query = QueryProcess();
+    UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    ExtendedBasicInformation info{};
+    info.size = sizeof(info);
+    return query && process &&
+           query(process.Get(), ProcessBasicInformation, &info, sizeof(info), nullptr) >= 0 &&
+           (info.flags & kFrozen) != 0;
+}
+
 // A process's command line, or empty if Windows does not tell.
 std::wstring CommandLineOf(DWORD pid) {
-    using QueryFn = NTSTATUS(NTAPI*)(HANDLE, PROCESSINFOCLASS, PVOID, ULONG, PULONG);
-    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    const auto query = ntdll ? reinterpret_cast<QueryFn>(
-                                   reinterpret_cast<void*>(GetProcAddress(ntdll, "NtQueryInformationProcess")))
-                             : nullptr;
+    const auto query = QueryProcess();
     UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
     if (!query || !process) return {};
     // ProcessCommandLineInformation (Windows 8.1 and later): a UNICODE_STRING
@@ -122,7 +150,14 @@ void ExplorerLink::PrepareSandboxedHost() {
 DWORD ExplorerLink::HostProcessId() const {
     // The taskbar's window names the right Explorer (there may be other
     // explorer.exe processes for folder windows).
-    return surface_ == Surface::Taskbar ? TaskbarProcessId() : FindHost(surface_);
+    if (surface_ == Surface::Taskbar) return TaskbarProcessId();
+    // Looking through every process takes some 20 ms, and a slider asks many
+    // times a second. As long as the last host has the module's window, it runs.
+    const DWORD last = lastHost_;
+    if (last && FindModuleWindow(last)) return last;
+    const DWORD host = FindHost(surface_);
+    lastHost_ = host;
+    return host;
 }
 
 ExplorerLink::ExplorerLink(std::wstring modulePath, Surface surface)
@@ -131,6 +166,16 @@ ExplorerLink::ExplorerLink(std::wstring modulePath, Surface surface)
       status_(RegisterWindowMessageW(explorer::kStatusMessage)),
       applied_(RegisterWindowMessageW(explorer::kAppliedMessage)),
       dump_(RegisterWindowMessageW(explorer::kDumpTreeMessage)) {}
+
+ExplorerLink::~ExplorerLink() {
+    if (worker_.joinable()) worker_.join();
+}
+
+void ExplorerLink::NotifyWhenConnected(HWND window, UINT message, WPARAM id) {
+    notify_ = window;
+    notifyMessage_ = message;
+    notifyId_ = id;
+}
 
 HWND ExplorerLink::FindModuleWindow(DWORD hostPid) const {
     HWND window = nullptr;
@@ -176,6 +221,10 @@ ExplorerLink::Result ExplorerLink::Connect(HWND& window, const wchar_t* initiali
         reinterpret_cast<void*>(GetProcAddress(xaml, "InitializeXamlDiagnosticsEx")));
     HRESULT hr = E_FAIL;
     if (initialize) {
+        // One at a time: the links load in the background, and all of them
+        // use these names.
+        static std::mutex naming;
+        std::lock_guard lock(naming);
         // Another tool may already hold a connection under the first name.
         for (int i = 1; i <= 8 && FAILED(hr); ++i) {
             const std::wstring endpoint = L"VisualDiagConnection" + std::to_wstring(i);
@@ -196,10 +245,35 @@ ExplorerLink::Result ExplorerLink::Connect(HWND& window, const wchar_t* initiali
 
 ExplorerLink::Result ExplorerLink::Apply(bool glass, const GlassLook* look) {
     if (look) look_ = Sanitize(*look);
+    if (notify_) {
+        if (connecting_) return Result::Connecting;
+        const DWORD pid = HostProcessId();
+        if (!pid) return Result::NoHost;
+        if (!FindModuleWindow(pid)) return IsSuspended(pid) ? Result::Asleep : ConnectInBackground();
+    }
     HWND window = nullptr;
     const Result result = Connect(window, L"");
     if (result != Result::Ok) return result;
     return Post(window, glass) ? Result::Ok : Result::NotResponding;
+}
+
+ExplorerLink::Result ExplorerLink::ConnectInBackground() {
+    if (worker_.joinable()) worker_.join(); // it is done: connecting_ is false
+    connecting_ = true;
+    try {
+        worker_ = std::thread([this] {
+            const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            HWND window = nullptr;
+            const Result result = Connect(window, L"");
+            if (SUCCEEDED(com)) CoUninitialize();
+            connecting_ = false;
+            PostMessageW(notify_, notifyMessage_, notifyId_, static_cast<LPARAM>(result));
+        });
+    } catch (const std::system_error&) {
+        connecting_ = false;
+        return Result::LoadFailed;
+    }
+    return Result::Connecting;
 }
 
 void ExplorerLink::Restore() {
@@ -254,6 +328,10 @@ const wchar_t* ExplorerLink::Describe(Result result) {
         return L"the module is not responding";
     case Result::WrongVersion:
         return L"a module from another Lumen Glass version is loaded; restart Explorer, or sign out and in";
+    case Result::Asleep:
+        return L"asleep until it opens";
+    case Result::Connecting:
+        return L"starting";
     }
     return L"unknown";
 }

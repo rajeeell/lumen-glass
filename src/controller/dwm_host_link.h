@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <memory>
 #include <string>
 
 #include "win/unique_handle.h"
@@ -58,8 +59,11 @@ class DwmHostLink {
     static const wchar_t* Describe(Status status);
 
   private:
+    struct Prompt;
+
     bool UpToDate() const;
     bool Install();
+    bool TakePromptResult();
     bool WatchLens();
     void StartTimer();
     static void CALLBACK OnLens(void* context, BOOLEAN);
@@ -76,6 +80,7 @@ class DwmHostLink {
     bool upToDate_ = false; // the task runs this build's host with these settings
     bool mayPrompt_ = true;
     int ticks_ = 0;           // timer ticks while starting
+    std::shared_ptr<Prompt> prompt_; // Windows' question for administrator rights, while it is open
     UniqueHandle installer_;  // the elevated --install, while it runs
     UniqueHandle lensEvent_;  // the host's lens event, once found
     HANDLE wait_ = nullptr;   // a thread-pool wait on it

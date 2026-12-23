@@ -40,14 +40,24 @@ jobs:
       - name: Package
         if: matrix.preset == 'release'
         shell: pwsh
-        run: ./tools/package.ps1 -BuildDir build/Release -OutDir dist
+        run: ./tools/package.ps1 -BuildDir build/Release -OutDir dist -Installer
+
+      # Installs, updates and uninstalls for real: the runner is thrown away.
+      - name: Test the installer
+        if: matrix.preset == 'release'
+        shell: pwsh
+        run: |
+          $setup = Get-Item dist/LumenGlass-*-Setup.exe
+          ./tests/setup/setup_test.ps1 -Setup $setup -Portable (Get-Item dist/LumenGlass-*-x64)
 
       - name: Upload package
         if: matrix.preset == 'release'
         uses: actions/upload-artifact@v6
         with:
           name: lumen-glass-${{ github.sha }}
-          path: dist/LumenGlass-*-x64/
+          path: |
+            dist/LumenGlass-*-x64/
+            dist/LumenGlass-*-Setup.exe
           if-no-files-found: error
 
   asan:

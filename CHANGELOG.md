@@ -8,8 +8,26 @@ Until 1.0.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-23
+
+### Added
+
+- **An installer**, `LumenGlass-0.1.4-Setup.exe`. It needs no administrator
+  rights, puts Lumen Glass in the Start menu and in Settings > Apps, updates
+  an older version in place (also one started from the zip) and uninstalls
+  completely. The zip stays for those who prefer it.
+- `--open-settings` shows the settings window, `--unload` quits Lumen Glass
+  and has the shell let go of its files, and `lumen-dwm-host --uninstall
+  --purge` also removes its log and symbols.
+
 ### Fixed
 
+- The settings window no longer freezes on the first start, while Windows asks
+  for administrator rights, nor for about two seconds after each change until
+  the notification center was first opened. The module is now loaded in the
+  background, and not into a process Windows has suspended.
+- A folder of pinned apps in Start has the glass's tint when it opens. It
+  kept Windows' own dark acrylic.
 - **Start with Windows** follows a new version in another folder: start it
   once, and it is the one that starts when you sign in. Windows kept starting
   the old one.
@@ -136,7 +154,8 @@ The first preview of Lumen Glass.
 - The program is not code-signed, so Windows SmartScreen warns about an
   unknown publisher.
 
-[Unreleased]: https://github.com/rajeeell/lumen-glass/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/rajeeell/lumen-glass/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/rajeeell/lumen-glass/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/rajeeell/lumen-glass/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/rajeeell/lumen-glass/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/rajeeell/lumen-glass/compare/v0.1.0...v0.1.1

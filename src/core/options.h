@@ -20,6 +20,8 @@ struct CommandLine {
     bool showHelp = false;
     std::optional<Surface> dump; // --dump-<surface name>: write its element tree to a file, then exit
     bool noExplorer = false;     // never load the module (used by the soak test)
+    bool openSettings = false;   // show the settings window at once (the Start menu's shortcut)
+    bool unload = false;         // quit the running copy, free the module's file, then exit (the installer)
 };
 
 struct CommandLineResult {

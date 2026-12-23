@@ -59,4 +59,13 @@ TEST(ToolOptionsAreRead) {
     CHECK(ParseCommandLine({L"--no-explorer"}).value.noExplorer);
     const auto r = ParseCommandLine({});
     CHECK(!r.value.dump && !r.value.noExplorer);
+    CHECK(!r.value.openSettings && !r.value.unload);
+}
+
+TEST(InstallerOptionsAreRead) {
+    const auto open = ParseCommandLine({L"--open-settings"});
+    CHECK(open.error.empty() && open.value.openSettings && !open.value.unload);
+    const auto unload = ParseCommandLine({L"--unload"});
+    CHECK(unload.error.empty() && unload.value.unload && !unload.value.openSettings);
+    CHECK(!ParseCommandLine({L"--unload=now"}).error.empty());
 }

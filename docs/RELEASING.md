@@ -35,10 +35,10 @@ A release is final only when all of these pass on the commit you tag:
 
 5. The [Release workflow](../.github/workflows/release.yml) checks the tag
    matches the version and that the changelog has a section for it, builds
-   and tests again, then creates a **draft** release with
-   `LumenGlass-x.y.z-x64.zip`, its `.sha256` file, and the changelog section
-   as notes. Versions before 1.0 are marked as pre-releases.
-6. Download the zip from the draft, try it once more, then publish the
+   and tests again, installer included, then creates a **draft** release with
+   `LumenGlass-x.y.z-Setup.exe`, `LumenGlass-x.y.z-x64.zip`, their `.sha256`
+   files, and the changelog section as notes. Versions before 1.0 are marked as pre-releases.
+6. Download the installer from the draft, try it once more, then publish the
    draft.
 
 ## Making a package by hand
@@ -50,15 +50,15 @@ cmake --build --preset release
 powershell -ExecutionPolicy Bypass -File tools/package.ps1
 ```
 
-The zip and its `.sha256` file are written to `dist\`. Every CI run also
-uploads the packaged folder; find it under *Artifacts* on the run's page.
+The zip and its `.sha256` file are written to `dist\`. Add `-Installer` to
+build the installer too; it needs [Inno Setup](https://jrsoftware.org/isinfo.php)
+6.6 or later, which GitHub's runners have. Every CI run also uploads the
+packaged folder and the installer; find it under *Artifacts* on the run's page.
 
 ## Not yet
 
 - **Code signing.** Without it, Windows SmartScreen warns that the program
   is from an unknown publisher. The README in the zip explains how to run
   it anyway.
-- **An installer and automatic updates.** The zip is the whole program.
-  The one thing set up outside its folder is the DWM host's task and its
-  copy in `%ProgramData%\LumenGlass`, made the first time refraction is on
-  and removed by `lumen-dwm-host --uninstall` (see the README in the zip).
+- **Automatic updates.** A new version is installed by running its
+  installer, which finds the old one by its `AppId` (never change it).

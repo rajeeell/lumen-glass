@@ -5,7 +5,9 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <string>
+#include <thread>
 
 #include "core/glass_look.h"
 #include "core/surface_targets.h"
@@ -26,9 +28,21 @@ class ExplorerLink {
         LoadFailed,      // XAML diagnostics refused to load the module
         NotResponding,   // the module was loaded but did not answer
         WrongVersion,    // a module from another Lumen Glass build is loaded
+        Asleep,          // Windows suspended the host while its surface is closed: nothing can load now
+        Connecting,      // the module is being loaded in the background (NotifyWhenConnected)
     };
 
     ExplorerLink(std::wstring modulePath, Surface surface);
+    ~ExplorerLink(); // waits for a load in the background
+
+    ExplorerLink(const ExplorerLink&) = delete;
+    ExplorerLink& operator=(const ExplorerLink&) = delete;
+
+    // From now on Apply loads the module in the background, which can take
+    // seconds: it returns Connecting, and `window` gets `message` with `id`
+    // and the Result once that is over. If Ok, call Apply again. Without
+    // this, Apply waits.
+    void NotifyWhenConnected(HWND window, UINT message, WPARAM id);
 
     Surface surface() const { return surface_; }
 
@@ -63,6 +77,7 @@ class ExplorerLink {
   private:
     HWND FindModuleWindow(DWORD hostPid) const;
     Result Connect(HWND& window, const wchar_t* initializationData);
+    Result ConnectInBackground();
     int Count(UINT message);
     void PrepareSandboxedHost();
     bool Send(HWND window, UINT message, WPARAM wParam, LRESULT& reply, LPARAM lParam = 0) const;
@@ -75,7 +90,13 @@ class ExplorerLink {
     UINT applied_;
     UINT dump_;
     GlassLook look_;
+    mutable std::atomic<DWORD> lastHost_{0}; // the last host found; not used for the taskbar
     bool sandboxPrepared_ = false;
+    HWND notify_ = nullptr;
+    UINT notifyMessage_ = 0;
+    WPARAM notifyId_ = 0;
+    std::atomic<bool> connecting_{false};
+    std::thread worker_; // runs Connect; at most one at a time
 };
 
 // Full path of the running executable, or empty if it cannot be read.

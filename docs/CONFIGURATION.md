@@ -121,8 +121,9 @@ file and restart Lumen Glass.
 ## Command line
 
 ```
-lumen-glass [--config-dir <folder>] [--instance <name>] [--no-explorer]
+lumen-glass [--config-dir <folder>] [--instance <name>] [--no-explorer] [--open-settings]
 lumen-glass --dump-<part>
+lumen-glass --unload
 ```
 
 | Option | Meaning |
@@ -131,6 +132,8 @@ lumen-glass --dump-<part>
 | `--instance <name>` | Run a separate copy beside the normal one. Used by the tests. 1 to 32 letters, digits, `.`, `-` or `_` |
 | `--no-explorer` | Leave the shell alone. Used by the tests |
 | `--dump-<part>` | Write the element tree of one part of the shell to `%TEMP%\LumenGlass\<part>-tree.txt` and exit. Parts: `taskbar`, `start`, `quick-settings`, `notifications`, `emoji-panel`. Useful for bug reports; see [EXPLORER.md](EXPLORER.md#finding-element-names-on-a-new-windows-build) |
+| `--open-settings` | Show the settings window at once. The Start menu's shortcut uses it |
+| `--unload` | Quit the running copy, then end the shell processes that still hold its module, so that the files can be replaced or deleted. The taskbar restarts and File Explorer's windows close. The installer uses it. Exit code 6 if something did not end |
 | `--help` | Show the options |
 
 Only one copy runs per instance name. Starting a second one does nothing

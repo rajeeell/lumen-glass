@@ -270,6 +270,20 @@ folder, but not a portable one's. Run it after changing `src/controller/startup_
 It does not sign out and back in. The command it writes is checked by unit
 tests (`tests/unit/startup_tests.cpp`), which split it the way Windows does.
 
+## Test of the installer
+
+`tests/setup/setup_test.ps1` runs the installer for real, on a machine that
+is thrown away afterwards: CI runs it on every pull request, and the release
+workflow on the installer it is about to publish. It starts the portable copy
+and installs over it, turns Start with Windows off and updates, opens the
+Start menu's shortcut, and uninstalls. It checks the files, the shortcut, the
+Settings > Apps entry, the startup entry, that exactly one copy runs, that the
+shell let go of the module, and that the settings stay. It refuses to run
+where Lumen Glass is installed or has settings.
+
+It keeps refraction off, so removing the DWM host's task
+(`lumen-dwm-host --uninstall --purge`) has to be checked by hand.
+
 ## Live test of the DWM host
 
 From an elevated PowerShell:
@@ -439,6 +453,7 @@ code 3.
 | 3 | Another copy with the same instance name is already running |
 | 4 | Debug builds only: heap memory was still allocated at exit |
 | 5 | Debug builds only: the C runtime found heap corruption or a failed assertion |
+| 6 | `--unload`: the running copy or a shell process did not end |
 
 ## Measuring by hand
 

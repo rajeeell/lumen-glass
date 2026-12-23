@@ -13,7 +13,7 @@
 //   lumen-dwm-host --stop     ask a running host to stop (needs no elevation)
 //   lumen-dwm-host --reload   ask it to read the settings again (needs no elevation)
 //   lumen-dwm-host --install --settings <file>   set up the task that starts it, and start it
-//   lumen-dwm-host --uninstall                   stop it and remove the task and its copy
+//   lumen-dwm-host --uninstall [--purge]         stop it and remove the task and its copy (and the folder)
 //
 // Lumen Glass starts the host through a scheduled task, set up once with
 // --install (the one time it asks for administrator rights): the task runs
@@ -513,9 +513,36 @@ int Install(const std::wstring& settingsPath) {
     return kExitOk;
 }
 
+// Deletes a file or an empty folder, now or, when it is in use (DWM keeps the
+// module it loaded until it restarts), when Windows next starts.
+bool Remove(const std::wstring& path, bool folder) {
+    if (folder ? RemoveDirectoryW(path.c_str()) : DeleteFileW(path.c_str())) return true;
+    return MoveFileExW(path.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT) != FALSE;
+}
+
+// Deletes a folder and what is in it. A link is removed, not followed.
+bool RemoveTree(const std::wstring& folder) {
+    bool removed = true;
+    WIN32_FIND_DATAW entry{};
+    const HANDLE find = FindFirstFileW((folder + L"\\*").c_str(), &entry);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            const std::wstring name = entry.cFileName;
+            if (name == L"." || name == L"..") continue;
+            const std::wstring path = folder + L"\\" + name;
+            const bool directory = (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            const bool link = (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            removed = (directory && !link ? RemoveTree(path) : Remove(path, directory)) && removed;
+        } while (FindNextFileW(find, &entry));
+        FindClose(find);
+    }
+    return Remove(folder, true) && removed;
+}
+
 // --uninstall: stops the host, and removes the task and the copies Install
-// made. The log, the crash guard and the symbols stay.
-int Uninstall() {
+// made. The log, the crash guard and the symbols stay, unless `purge`: then
+// the whole folder goes (it is ours, and only administrators can change it).
+int Uninstall(bool purge) {
     if (!IsElevated()) return kExitNotElevated;
     std::wstring error;
     g_folder = SecureDataFolder(error);
@@ -530,11 +557,22 @@ int Uninstall() {
     }
     for (const wchar_t* name : {kHostExecutable, kDwmModule}) {
         const std::wstring path = g_folder + L"\\" + name;
-        if (!DeleteFileW(path.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND) {
-            Log(L"cannot delete " + path + L" (error " + std::to_wstring(GetLastError()) + L")");
+        // The host that just stopped may hold its file a moment longer. Wait
+        // for it: left for Windows' next start, the deletion would also hit
+        // the file of a copy installed again before then.
+        DWORD failure = ERROR_SUCCESS;
+        for (DWORD waited = 0; !DeleteFileW(path.c_str()); waited += 100) {
+            failure = GetLastError();
+            if (failure == ERROR_FILE_NOT_FOUND || waited >= kStopWaitMs) break;
+            Sleep(100);
+            failure = ERROR_SUCCESS;
+        }
+        if (failure != ERROR_SUCCESS && failure != ERROR_FILE_NOT_FOUND) {
+            Log(L"cannot delete " + path + L" (error " + std::to_wstring(failure) + L")");
         }
     }
     Log(L"host removed");
+    if (purge && !RemoveTree(g_folder)) return kExitError;
     return kExitOk;
 }
 
@@ -553,9 +591,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     if (args.size() == 1 && args[0] == L"--stop") return lumen::dwm::Signal(lumen::dwm::kStopEventName);
     if (args.size() == 1 && args[0] == L"--reload") return lumen::dwm::Signal(lumen::dwm::kReloadEventName);
-    if (args.size() == 1 && args[0] == L"--uninstall") {
+    const bool purge = args.size() == 2 && args[1] == L"--purge";
+    if ((args.size() == 1 || purge) && args[0] == L"--uninstall") {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        const int result = lumen::dwm::Uninstall();
+        const int result = lumen::dwm::Uninstall(purge);
         if (SUCCEEDED(com)) CoUninitialize();
         return result;
     }
