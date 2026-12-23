@@ -90,6 +90,7 @@ class ExplorerLink {
     UINT applied_;
     UINT dump_;
     GlassLook look_;
+    mutable std::atomic<DWORD> lastHost_{0}; // the last host found; not used for the taskbar
     bool sandboxPrepared_ = false;
     HWND notify_ = nullptr;
     UINT notifyMessage_ = 0;

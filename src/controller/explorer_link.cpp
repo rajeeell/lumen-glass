@@ -150,7 +150,14 @@ void ExplorerLink::PrepareSandboxedHost() {
 DWORD ExplorerLink::HostProcessId() const {
     // The taskbar's window names the right Explorer (there may be other
     // explorer.exe processes for folder windows).
-    return surface_ == Surface::Taskbar ? TaskbarProcessId() : FindHost(surface_);
+    if (surface_ == Surface::Taskbar) return TaskbarProcessId();
+    // Looking through every process takes some 20 ms, and a slider asks many
+    // times a second. As long as the last host has the module's window, it runs.
+    const DWORD last = lastHost_;
+    if (last && FindModuleWindow(last)) return last;
+    const DWORD host = FindHost(surface_);
+    lastHost_ = host;
+    return host;
 }
 
 ExplorerLink::ExplorerLink(std::wstring modulePath, Surface surface)
